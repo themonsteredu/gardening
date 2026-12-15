@@ -1,4 +1,11 @@
-import { outlineZone, type Plan, type Zone } from "./florist";
+import {
+  asset,
+  clamp,
+  type Point,
+  outlineZone,
+  type Plan,
+  type Zone,
+} from "./florist";
 
 export const officialPhoto = "/assets/schools/bongsun/tour/front.webp";
 export const sceneUrl = (place: number) =>
@@ -96,3 +103,105 @@ export const tourZones: Zone[] = scenes.map(([name, , , points]) => {
   if (!zone) throw new Error("Invalid campus view: " + name);
   return zone;
 });
+
+// Only the six bundled scenes use full-frame ground coordinates. Old bed-local
+// plans retain their original coordinate system until opened in the editor.
+export const groundFrame = { x: 0, y: 0, w: 1, h: 1 } as const;
+export function isGroundPlan(plan: Plan) {
+  return plan.x === 0 && plan.y === 0 && plan.w === 1 && plan.h === 1;
+}
+// Top of visible ground, in 600 x 338 reference pixels. Includes paved strips.
+// The reference panorama is never used as an editing surface.
+const horizons: [number, number][][] = [
+  [
+    [0, 214],
+    [340, 150],
+    [531, 120],
+    [600, 124],
+  ],
+  [
+    [0, 168],
+    [88, 174],
+    [393, 139],
+    [537, 144],
+    [600, 211],
+  ],
+  [
+    [0, 242],
+    [71, 198],
+    [95, 178],
+    [533, 176],
+    [600, 177],
+  ],
+  [
+    [0, 147],
+    [38, 142],
+    [40, 130],
+    [140, 120],
+    [410, 207],
+    [600, 261],
+  ],
+  [
+    [0, 143],
+    [72, 134],
+    [226, 131],
+    [600, 187],
+  ],
+  [
+    [0, 310],
+    [458, 132],
+    [592, 136],
+    [600, 186],
+  ],
+];
+type Item = Plan["items"][number];
+export function groundY(place: number, x: number) {
+  const line = horizons[place];
+  if (!line) return Infinity;
+  const px = clamp(x) * 600;
+  for (let i = 1; i < line.length; i++) {
+    const [x1, y1] = line[i - 1],
+      [x2, y2] = line[i];
+    if (px <= x2) return (y1 + ((px - x1) * (y2 - y1)) / (x2 - x1)) / 338;
+  }
+  return Infinity;
+}
+export function onGround(place: number, p: Point) {
+  return p.x >= 0 && p.x <= 1 && p.y <= 1 && p.y + 1e-9 >= groundY(place, p.x);
+}
+export function moveOnGround(place: number, p: Point) {
+  const x = clamp(p.x);
+  return { x, y: Math.max(groundY(place, x), clamp(p.y)) };
+}
+export const groundPath = (place: number) =>
+  "M" + horizons[place].map((v) => v.join(" ")).join(" L");
+export const groundAsset = (kind: number) =>
+  kind === 1 ? "/assets/photoreal/small-flowering-tree-side.webp" : asset(kind);
+// Contact point of the trunk, feet or base inside each transparent square.
+export const groundAnchor = (kind: number) =>
+  [
+    0.98, 0.975, 0.78, 0.75, 0.765, 0.68, 0.66, 0.915, 0.975, 0.97, 0.985,
+    0.975, 0.75, 0.99, 0.8, 0.77, 0.783, 0.715, 0.5,
+  ][kind];
+export const groundSize = (item: Item) => item.size * (0.45 + 0.45 * item.y);
+export function expandPlan(plan: Plan): Plan {
+  if (isGroundPlan(plan))
+    return {
+      ...plan,
+      items: plan.items.filter((t) => onGround(plan.place, t)),
+    };
+  const zone = tourZones[plan.place];
+  const items = plan.items.map((t) => {
+    const oldSize = itemScale(t) * zone.h;
+    const p = moveOnGround(plan.place, {
+      x: zone.x + t.x * zone.w,
+      y: zone.y + t.y * zone.h + oldSize * (groundAnchor(t.kind) - 0.5),
+    });
+    const size = Math.max(
+      0.1,
+      Math.min(0.6, oldSize / groundSize({ ...t, ...p, size: 1 })),
+    );
+    return { ...t, ...p, size };
+  });
+  return { ...plan, ...groundFrame, items };
+}

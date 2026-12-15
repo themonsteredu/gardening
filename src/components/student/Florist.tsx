@@ -1,11 +1,29 @@
 "use client";
 import Link from "next/link";
 import { CampusWalk, PlantedItems } from "@/components/CampusWalk";
-import { sceneUrl, tourNames, tourZones } from "@/lib/campus-tour";
+import {
+  sceneUrl,
+  tourNames,
+  tourZones,
+  expandPlan,
+  groundFrame,
+  groundPath,
+  groundAsset,
+  groundSize,
+  moveOnGround,
+  onGround,
+} from "@/lib/campus-tour";
 import { useRef, useState, type PointerEvent } from "react";
 import type { SchoolProject } from "@/domain/models";
 import {
   asset,
+  sections,
+  isGravel,
+  defaultSize,
+  elementCount,
+  removeItem,
+  type GardenItem,
+  type Point,
   clamp,
   design,
   gardenNotes,
@@ -69,6 +87,7 @@ export default function Florist({
     (tour ? tourZones : defaults.map((z) => ({ ...z, outline: undefined })));
   const [d, set] = useState(() => {
     const saved = restore(key);
+    if (tour) return expandPlan(saved);
     const { x, y, w, h } = zones[saved.place];
     return {
       ...saved,
@@ -96,12 +115,31 @@ export default function Florist({
       ? 0
       : Number(sessionStorage.getItem(key + ":count") || 0),
   );
-  const drag = useRef(-1);
+  const [category, categoryTo] = useState(tour ? 0 : 1);
+  const [width, setWidth] = useState(0.14);
+  const [erase, eraser] = useState(false);
+  const [guides, showGuides] = useState(false);
+  const drag = useRef<{
+    index: number;
+    offset: Point;
+    id: number;
+    trail?: GardenItem[];
+  } | null>(null);
+  const painting = isGravel(kind);
+  function tool(i: number) {
+    pick(i);
+    select(-1);
+    eraser(false);
+    note("");
+  }
+  function allowed(place: number, t: GardenItem) {
+    return tour ? onGround(place, t) : fits(zones[place], t);
+  }
   const [ratio, resize] = useState(1.6);
   const chosen = d.items[active];
   function update(p: Partial<Plan>) {
     const value = { ...d, ...p };
-    if (!value.items.every((t) => fits(zones[value.place], t))) {
+    if (!value.items.every((t) => allowed(value.place, t))) {
       note("재료가 경계를 벗어나요. 안쪽으로 옮기거나 크기를 줄여 주세요.");
       return;
     }
@@ -148,7 +186,7 @@ export default function Florist({
     (taken !== undefined ? taken !== i : total(i) >= quota);
   function choose(i: number) {
     if (unavailable(i)) return;
-    const { x, y, w, h } = zones[i];
+    const { x, y, w, h } = tour ? groundFrame : zones[i];
     const previous = tour && !shared ? restore(key + ":bed:" + i) : undefined;
     update({
       place: i,
@@ -160,7 +198,7 @@ export default function Florist({
         i === d.place
           ? d.items
           : previous?.place === i
-            ? previous.items.filter((t) => fits(zones[i], t))
+            ? expandPlan(previous).items
             : [],
     });
   }
@@ -192,6 +230,8 @@ export default function Florist({
     }
     if (step === 0) {
       if (nextPlace !== d.place) choose(nextPlace);
+      eraser(false);
+      showGuides(false);
       select(-1);
       setMissing(false);
     }
@@ -200,39 +240,112 @@ export default function Florist({
     go(step + 1);
   }
   function place(e: PointerEvent<HTMLDivElement>, start: boolean) {
-    if (step !== 1 || busy) return;
+    if (step !== 1 || busy || !e.isPrimary || e.button > 0) return;
     const p = point(e);
+    const frame = e.currentTarget;
+    const gesture = drag.current;
     if (start) {
-      e.currentTarget.setPointerCapture(e.pointerId);
       const target = (e.target as HTMLElement).closest("[data-idx]");
-      if (!target) {
-        if (d.items.length >= 24) {
-          note("재료는 24개까지 놓을 수 있어요.");
+      const index = target ? Number(target.getAttribute("data-idx")) : -1;
+      const hit = d.items[index];
+      if (painting && erase) {
+        const aspect = frame.clientWidth / frame.clientHeight;
+        const gravel = d.items.findLastIndex(
+          (t) =>
+            isGravel(t.kind) &&
+            Math.hypot((t.x - p.x) * aspect, t.y - p.y) <
+              (tour ? groundSize(t) : t.size) * 0.55,
+        );
+        if (gravel < 0) {
+          note("지울 자갈길 위를 눌러 주세요.");
           return;
         }
-        const item = { ...p, kind, size: kind < 2 ? 0.38 : 0.23 };
-        while (!fits(zones[d.place], item) && item.size > 0.1)
-          item.size = Math.max(0.1, item.size - 0.03);
-        if (!fits(zones[d.place], item)) {
-          note("화단 안쪽을 눌러 주세요.");
-          return;
-        }
-        drag.current = d.items.length;
-        select(d.items.length);
-        update({
-          items: [...d.items, item],
-        });
+        update({ items: removeItem(d.items, gravel) });
+        eraser(false);
+        select(-1);
         return;
       }
-      drag.current = Number(target.getAttribute("data-idx"));
-      select(drag.current);
+      if (!painting && hit && !isGravel(hit.kind)) {
+        frame.setPointerCapture(e.pointerId);
+        drag.current = {
+          index,
+          offset: { x: p.x - hit.x, y: p.y - hit.y },
+          id: e.pointerId,
+        };
+        select(index);
+        note("");
+        return;
+      }
+      const item: GardenItem = {
+        ...p,
+        kind,
+        size: painting ? width : defaultSize(kind),
+      };
+      if (!tour && !painting)
+        while (!fits(zones[d.place], item) && item.size > 0.1)
+          item.size = Math.max(0.1, item.size - 0.03);
+      if (!allowed(d.place, item)) {
+        if (tour) showGuides(true);
+        note(
+          tour
+            ? "건물 아래쪽의 흙이나 보도 위를 눌러 주세요."
+            : "화단 안쪽을 눌러 주세요.",
+        );
+        return;
+      }
+      frame.setPointerCapture(e.pointerId);
+      if (painting)
+        item.stroke =
+          d.items.reduce((id, t) => Math.max(id, t.stroke ?? 0), 0) + 1;
+      const items = [...d.items, item];
+      drag.current = {
+        index: d.items.length,
+        offset: { x: 0, y: 0 },
+        id: e.pointerId,
+        trail: painting ? items : undefined,
+      };
+      select(painting ? -1 : d.items.length);
+      update({ items });
       return;
     }
-    if (drag.current >= 0 && e.currentTarget.hasPointerCapture(e.pointerId)) {
-      update({
-        items: d.items.map((v, i) => (i === drag.current ? { ...v, ...p } : v)),
-      });
+    if (
+      !gesture ||
+      gesture.id !== e.pointerId ||
+      !frame.hasPointerCapture(e.pointerId)
+    )
+      return;
+    if (gesture.trail) {
+      const items = gesture.trail;
+      const prev = items[items.length - 1];
+      const ratio = frame.clientWidth / frame.clientHeight;
+      const length = Math.hypot((p.x - prev.x) * ratio, p.y - prev.y);
+      const spacing = (tour ? groundSize(prev) : prev.size) * 0.21;
+      if (length < spacing) return;
+      const more: GardenItem[] = [];
+      const steps = Math.floor(length / spacing);
+      for (let j = 1; j <= steps; j++) {
+        const t = {
+          ...prev,
+          x:
+            Math.round((prev.x + ((p.x - prev.x) * j) / steps) * 10000) / 10000,
+          y:
+            Math.round((prev.y + ((p.y - prev.y) * j) / steps) * 10000) / 10000,
+        };
+        if (allowed(d.place, t)) more.push(t);
+      }
+      if (more.length) {
+        gesture.trail = items.concat(more);
+        update({ items: gesture.trail });
+      }
+      return;
     }
+    const pos = { x: p.x - gesture.offset.x, y: p.y - gesture.offset.y };
+    const moved = tour ? moveOnGround(d.place, pos) : pos;
+    update({
+      items: d.items.map((v, i) =>
+        i === gesture.index ? { ...v, ...moved } : v,
+      ),
+    });
   }
   function openKit() {
     const storage = getStudentMiniGardenDesignStorageKey(session);
@@ -470,7 +583,28 @@ export default function Florist({
                     : "AI 예상 공간"}
                 </div>
               )}
-              {editing && (
+              {editing && tour && guides && (
+                <svg
+                  aria-hidden="true"
+                  className={s.guideOverlay}
+                  viewBox="0 0 600 338"
+                  preserveAspectRatio="none"
+                >
+                  <path
+                    d={groundPath(d.place) + " L600 0 L0 0 Z"}
+                    fill="#12352a65"
+                  />
+                  <path
+                    d={groundPath(d.place)}
+                    fill="none"
+                    stroke="#fff"
+                    strokeWidth="2"
+                    strokeDasharray="6 4"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+              )}
+              {editing && !tour && (
                 <svg
                   style={{
                     position: "absolute",
@@ -484,9 +618,9 @@ export default function Florist({
                 >
                   <path
                     fillRule="evenodd"
-                    fill={tour ? "#09291d12" : "#071e1db0"}
-                    stroke={tour ? "#ffffffe0" : "#fff"}
-                    strokeWidth={tour ? "1.5" : "2"}
+                    fill="#071e1db0"
+                    stroke="#fff"
+                    strokeWidth="2"
                     strokeDasharray="6 4"
                     vectorEffect="non-scaling-stroke"
                     d={
@@ -528,13 +662,14 @@ export default function Florist({
                 }
                 onPointerDown={(e) => place(e, true)}
                 onPointerMove={(e) => place(e, false)}
-                onLostPointerCapture={() => {
-                  drag.current = -1;
+                onLostPointerCapture={(e) => {
+                  if (drag.current?.id === e.pointerId) drag.current = null;
                 }}
               >
                 {(!result || compare || step < 2) &&
                   (tour ? (
                     <PlantedItems
+                      grounded
                       items={d.items}
                       active={editing ? active : -1}
                     />
@@ -545,6 +680,7 @@ export default function Florist({
                         data-idx={i}
                         data-selected={editing && i === active}
                         style={{
+                          zIndex: isGravel(item.kind) ? 0 : 1,
                           left: pct(item.x),
                           top: pct(item.y),
                           width: pct(item.size),
@@ -590,11 +726,26 @@ export default function Florist({
               </p>
             )}
             {editing && (
-              <p>
-                {tour
-                  ? "점선 안의 흙을 눌러 심어 보세요. 식물을 끌어서 옮기거나 크기를 바꿀 수 있어요."
-                  : "점선 안쪽을 눌러 재료를 놓고 끌어서 옮기세요. 어두운 부분은 그대로 남아요."}
-              </p>
+              <div className={s.placeHint}>
+                <p>
+                  {painting
+                    ? erase
+                      ? "지울 자갈길을 누르면 한 번에 그린 길이 지워져요."
+                      : "손가락으로 바닥을 쓸어 자갈길을 그려 보세요."
+                    : tour
+                      ? "흙과 보도 위를 눌러 놓고, 재료를 끌어서 옮기세요."
+                      : "점선 안쪽을 눌러 재료를 놓고 끌어서 옮기세요."}
+                </p>
+                {tour && (
+                  <button
+                    type="button"
+                    aria-pressed={guides}
+                    onClick={() => showGuides(!guides)}
+                  >
+                    {guides ? "안내선 숨기기" : "바닥 범위 보기"}
+                  </button>
+                )}
+              </div>
             )}
           </div>
           <aside>
@@ -629,22 +780,72 @@ export default function Florist({
             )}
             {editing && (
               <>
-                <strong>정원 재료　{d.items.length} / 24</strong>
-                <div className={s.choices}>
-                  {palette.map(([name], i) => (
+                <div className={s.paletteTitle}>
+                  <strong>정원 재료</strong>
+                  <span>배치 {elementCount(d.items)}개</span>
+                </div>
+                <div
+                  className={s.categories}
+                  role="group"
+                  aria-label="재료 종류"
+                >
+                  {sections.map(({ name, kinds }, i) => (
                     <button
+                      type="button"
                       key={name}
-                      aria-pressed={kind === i}
+                      aria-pressed={category === i}
                       onClick={() => {
-                        pick(i);
-                        select(-1);
+                        categoryTo(i);
+                        tool(kinds[0]);
                       }}
                     >
-                      <i style={{ backgroundImage: "url(" + asset(i) + ")" }} />
                       {name}
                     </button>
                   ))}
                 </div>
+                <div className={s.choices}>
+                  {sections[category].kinds.map((i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-pressed={kind === i}
+                      onClick={() => tool(i)}
+                    >
+                      <i
+                        style={{
+                          backgroundImage:
+                            "url(" + (tour ? groundAsset(i) : asset(i)) + ")",
+                        }}
+                      />
+                      {palette[i][0]}
+                    </button>
+                  ))}
+                </div>
+                {painting && (
+                  <div className={s.brush}>
+                    <label>
+                      자갈길 너비
+                      <input
+                        type="range"
+                        min="10"
+                        max="32"
+                        value={Math.round(width * 100)}
+                        onChange={(e) => {
+                          setWidth(Number(e.target.value) / 100);
+                          eraser(false);
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      aria-pressed={erase}
+                      disabled={!d.items.some((t) => isGravel(t.kind))}
+                      onClick={() => eraser(!erase)}
+                    >
+                      {erase ? "다시 그리기" : "자갈길 지우기"}
+                    </button>
+                  </div>
+                )}
                 {chosen && (
                   <label>
                     {palette[chosen.kind][0]} 크기
@@ -665,24 +866,33 @@ export default function Florist({
                     />
                   </label>
                 )}
-                <button
-                  disabled={!chosen}
-                  onClick={() => {
-                    update({ items: d.items.filter((_, i) => i !== active) });
-                    select(-1);
-                  }}
-                >
-                  선택 삭제
-                </button>
-                <button
-                  disabled={!d.items.length}
-                  onClick={() => {
-                    update({ items: d.items.slice(0, -1) });
-                    select(-1);
-                  }}
-                >
-                  마지막 배치 취소
-                </button>
+                <div className={s.editActions}>
+                  {!painting && (
+                    <button
+                      disabled={!chosen}
+                      onClick={() => {
+                        update({
+                          items: d.items.filter((_, i) => i !== active),
+                        });
+                        select(-1);
+                      }}
+                    >
+                      선택 삭제
+                    </button>
+                  )}
+                  <button
+                    disabled={!d.items.length}
+                    onClick={() => {
+                      update({
+                        items: removeItem(d.items, d.items.length - 1),
+                      });
+                      eraser(false);
+                      select(-1);
+                    }}
+                  >
+                    마지막 배치 취소
+                  </button>
+                </div>
               </>
             )}
             {step === 2 && (

@@ -1,3 +1,4 @@
+import { BONGSUN_CAMPUS } from "./campus-model";
 import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -114,4 +115,67 @@ it("keeps whole plants inside slanted beds in either drawing direction", async (
   expect(
     outlineZone("교차", [points[0], { x: 1, y: 1 }, points[1], points[2]]),
   ).toBeUndefined();
+});
+
+it("saves more than 24 materials on the pavement and rejects wall placements in a shared tour", async () => {
+  for (const name of [
+    "VERCEL",
+    "GARDENING_SUPABASE_URL",
+    "GARDENING_SUPABASE_PUBLISHABLE_KEY",
+    "GARDENING_STORAGE_TOKEN",
+  ])
+    vi.stubEnv(name, undefined);
+  let code: string | undefined;
+  try {
+    const { project } = await (
+      await createSchoolClass(
+        req({
+          campus: BONGSUN_CAMPUS,
+          className: "뒤뜰 수업",
+          idempotencyKey: randomUUID(),
+        }),
+      )
+    ).json();
+    code = project.classCode;
+    expect(project.campusTour).toBe("bongsun-v1");
+    const student = {
+      code,
+      editKey: "a".repeat(64),
+      nickname: "학생",
+      zone: 5,
+    };
+    await gardenRoom(req(student));
+    const items = Array.from({ length: 50 }, (_, i) => ({
+      kind: 16,
+      x: 0.83 + i * 0.002,
+      y: 0.81,
+      size: 0.12,
+    }));
+    const plan = {
+      place: 5,
+      mood: 0,
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      items: [...items, { ...items[0], kind: 18, stroke: 1 }],
+    };
+    await gardenRoom(req({ ...student, plan }));
+    await expect(
+      gardenRoom(
+        req({
+          ...student,
+          plan: { ...plan, items: [{ ...items[0], y: 0.12 }] },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    const result = await (
+      await gardenRoom(req({ code, editKey: student.editKey }))
+    ).json();
+    expect(result.seats[0].plan).toEqual(plan);
+  } finally {
+    if (code)
+      await rm("work/school-classes/" + code, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  }
 });

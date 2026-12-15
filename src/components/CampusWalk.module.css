@@ -422,3 +422,34 @@
 .walk[data-compact="true"] .hero[data-real="true"] button.real {
   top: auto;
 }
+.plant[data-grounded="true"] {
+  aspect-ratio: 1;
+}
+.plant[data-grounded="true"] i::before {
+  top: calc(var(--base) - 7%);
+  bottom: auto;
+}
+.plant[data-grounded="true"][data-tree="true"] i::before {
+  width: 48%;
+  left: 28%;
+}
+.plant[data-grounded="true"][data-selected="true"] i:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: var(--base);
+  transform: translate(-50%, -50%);
+  background: #075640;
+  box-shadow: 0 1px 4px #172915a6;
+  border: 2px solid white;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.plant[data-gravel="true"] i {
+  filter: none;
+  pointer-events: none;
+}
+.plant[data-gravel="true"] i:before {
+  display: none;
+}

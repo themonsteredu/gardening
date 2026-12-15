@@ -1,5 +1,5 @@
 import {design,fits,quota,type Seat} from "./florist";
-import { tourZones } from "./campus-tour";
+import { isGroundPlan, onGround, tourZones } from "./campus-tour";
 import {z} from "zod";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { ZodError } from "zod";
@@ -147,7 +147,7 @@ export async function submitSchoolWork(raw: string, request: Request) {
 // digest. The colon namespace cannot be created by regular gallery submissions.
 const seatInput=z.object({code:z.string(),editKey:z.string().regex(/^[0-9a-f]{64}$/).optional(),zone:z.number().int().min(0).max(5).optional(),nickname:z.string().trim().min(1).max(40).optional(),plan:design.optional()});
 export async function gardenRoom(request:Request){
- const {code:raw,editKey,zone,nickname,plan}=seatInput.parse(await readBody(request,18000));
+ const {code:raw,editKey,zone,nickname,plan}=seatInput.parse(await readBody(request,256000));
  const code=classCode(raw);
  const owner=editKey?hash(code+":"+editKey):"";
  const list=await execute("list",code);
@@ -162,8 +162,15 @@ export async function gardenRoom(request:Request){
  if(!bounds||project?.status!=="open")throw new HttpError(400,"구역 수업을 먼저 열어 주세요.");
  const mine=rows.find(r=>r.owner===owner);
  if(mine&&mine.zone!==zone)throw new HttpError(409,"이미 선택한 구역에서 이어서 꾸며 주세요.");
- if(!bounds.outline || plan?.items.some(t=>!fits(bounds,t)))throw new HttpError(400,"정원 경계 안에 재료를 놓아 주세요.");
- if(plan && (!mine||!plan.items.length||plan.place!==zone||(["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])))throw new HttpError(400,"선택한 구역을 확인해 주세요.");
+ if(!bounds.outline)throw new HttpError(400,"정원 구역을 확인해 주세요.");
+ if(plan){
+  if(!mine||!plan.items.length||plan.place!==zone)throw new HttpError(400,"선택한 구역을 확인해 주세요.");
+  if(project.campusTour==="bongsun-v1"&&isGroundPlan(plan)){
+   if(!plan.items.every(t=>onGround(zone,t)))throw new HttpError(400,"사진 속 바닥에 재료를 놓아 주세요.");
+  } else if((["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])||!plan.items.every(t=>fits(bounds,t))){
+   throw new HttpError(400,"정원 경계 안에 재료를 놓아 주세요.");
+  }
+ }
  if(mine&&!plan)return reply({saved:true});
  for(let seat=0;seat<quota;seat++){
  if(mine?seat!==mine.seat:rows.some(r=>r.zone===zone&&r.seat===seat))continue;

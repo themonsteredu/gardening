@@ -9,7 +9,38 @@ export const palette = [
   ["관목", "shrub_01-thumb.png", "low shrub"],
   ["자연석", "rock_moss_set_01-thumb.png", "mossy rocks"],
   ["벤치", "painted_wooden_bench-thumb.png", "wooden bench"],
+  ["단풍나무", "maple-tree-side.webp", "red maple tree"],
+  ["은행나무", "ginkgo-tree-side.webp", "ginkgo tree"],
+  ["소나무", "korean-pine-side.webp", "Korean pine tree"],
+  ["코스모스", "pink-cosmos-cutout.png", "pink cosmos flowers"],
+  ["철쭉", "azalea.webp", "flowering pink azalea bush"],
+  ["해바라기", "sunflowers.webp", "sunflowers"],
+  ["고사리", "fern.webp", "green fern"],
+  ["원형 화단", "raised-flower-bed-side.png", "round timber flower bed"],
+  ["조약돌", "river-rock.webp", "smooth round river rock"],
+  ["디딤돌", "stepping-stone.webp", "flat stepping stone"],
+  ["자갈", "gravel-ivory.webp", "pale pebble gravel"],
 ] as const;
+// Numeric ids are persisted. Append new materials without reordering them.
+export const sections = [
+  { name: "꽃·풀", kinds: [2, 3, 4, 11, 12, 13, 14, 15] },
+  { name: "나무", kinds: [0, 1, 8, 9, 10, 5] },
+  { name: "자갈·돌", kinds: [18, 16, 17, 6, 7] },
+];
+export const isTree = (kind: number) => [0, 1, 8, 9, 10].includes(kind);
+export const isGravel = (kind: number) => kind === 18;
+export const isStone = (kind: number) => [6, 16, 17, 18].includes(kind);
+export const isPlant = (kind: number) => kind !== 7 && !isStone(kind);
+export const defaultSize = (kind: number) =>
+  isTree(kind)
+    ? 0.38
+    : kind === 16
+      ? 0.12
+      : kind === 17
+        ? 0.2
+        : kind === 13
+          ? 0.29
+          : 0.21;
 export const moods = [
   "친구와 쉬는 정원",
   "꽃을 관찰하는 정원",
@@ -94,31 +125,55 @@ export const design = z
     y: unit,
     w: z.number().min(0.03).max(1),
     h: z.number().min(0.03).max(1),
-    items: z
-      .array(
-        z.object({
-          kind: z
-            .number()
-            .int()
-            .min(0)
-            .max(palette.length - 1),
-          x: unit,
-          y: unit,
-          size: z.number().min(0.1).max(0.6),
-        }),
-      )
-      .max(24),
+    items: z.array(
+      z.object({
+        kind: z
+          .number()
+          .int()
+          .min(0)
+          .max(palette.length - 1),
+        x: unit,
+        y: unit,
+        size: z.number().min(0.1).max(0.6),
+        stroke: z.number().int().nonnegative().optional(),
+      }),
+    ),
   })
   .refine((d) => d.x + d.w <= 1.00001 && d.y + d.h <= 1.00001);
 export type Plan = z.infer<typeof design>;
+export type GardenItem = Plan["items"][number];
+export function sameItem(items: GardenItem[], index: number, target: number) {
+  const item = items[target];
+  return (
+    index === target ||
+    Boolean(
+      item &&
+      isGravel(item.kind) &&
+      item.stroke !== undefined &&
+      isGravel(items[index].kind) &&
+      items[index].stroke === item.stroke,
+    )
+  );
+}
+export const removeItem = (items: GardenItem[], index: number) =>
+  items.filter((_, i) => !sameItem(items, i, index));
+export function elementCount(items: GardenItem[]) {
+  const groups = new Set<number>();
+  let count = 0;
+  for (const item of items)
+    if (isGravel(item.kind) && item.stroke !== undefined)
+      groups.add(item.stroke);
+    else count++;
+  return count + groups.size;
+}
 export const asset = (kind: number) => "/assets/photoreal/" + palette[kind][1];
 export const clamp = (n: number, max = 1) => Math.min(max, Math.max(0, n));
 export const direction = (x: number) =>
   x < 0.35 ? "왼쪽" : x > 0.65 ? "오른쪽" : "가운데";
 export function gardenNotes(d: Plan) {
   const plant =
-    d.items.find((i) => i.kind < 2) ?? d.items.find((i) => i.kind < 6);
-  const stones = d.items.find((i) => i.kind === 6);
+    d.items.find((i) => isTree(i.kind)) ?? d.items.find((i) => isPlant(i.kind));
+  const stones = d.items.find((i) => isStone(i.kind));
   const bench = d.items.find((i) => i.kind === 7);
   return [
     plant
@@ -138,9 +193,11 @@ export function gardenNotes(d: Plan) {
 
 export function translateGarden(d: Plan) {
   const plant =
-    d.items.find((i) => i.kind < 2) ?? d.items.find((i) => i.kind < 6);
-  const stone = d.items.find((i) => i.kind === 6);
-  const moss = d.items.find((i) => i.kind === 5 && i !== plant);
+    d.items.find((i) => isTree(i.kind)) ?? d.items.find((i) => isPlant(i.kind));
+  const stone = d.items.find((i) => isStone(i.kind));
+  const moss = d.items.find(
+    (i) => (i.kind === 5 || i.kind === 14) && i !== plant,
+  );
   const items = [plant, stone, moss];
   const objects = items.flatMap((point, i) =>
     point
@@ -161,7 +218,7 @@ export function translateGarden(d: Plan) {
         ]
       : [],
   );
-  const pink = d.items.some((i) => i.kind === 1 || i.kind === 3);
+  const pink = d.items.some((i) => [1, 3, 8, 11, 12].includes(i.kind));
   const layers = ["demo-white-sand", "demo-pink-sand", "demo-blue-sand"].map(
     (materialId, order) => ({
       id: "florist-layer-" + order,

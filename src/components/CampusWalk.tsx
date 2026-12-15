@@ -4,6 +4,10 @@ import { useState, useRef, type ReactNode } from "react";
 import { CampusLocator } from "./CampusLocator";
 import {
   itemScale,
+  groundSize,
+  groundAsset,
+  groundAnchor,
+  isGroundPlan,
   officialPhoto,
   sceneUrl,
   tourHints,
@@ -11,7 +15,14 @@ import {
   tourSides,
   tourZones,
 } from "@/lib/campus-tour";
-import { asset, quota, type Plan, type Seat } from "@/lib/florist";
+import {
+  asset,
+  isTree,
+  isGravel,
+  quota,
+  type Plan,
+  type Seat,
+} from "@/lib/florist";
 import s from "./CampusWalk.module.css";
 const letters = "ABCDEF";
 const pct = (n: number) => n * 100 + "%";
@@ -19,29 +30,43 @@ const pct = (n: number) => n * 100 + "%";
 export function PlantedItems({
   items,
   active = -1,
+  grounded = false,
 }: {
   items: Plan["items"];
   active?: number;
+  grounded?: boolean;
 }) {
   return items.map((item, i) => {
-    const size = itemScale(item);
+    const size = grounded ? groundSize(item) : itemScale(item);
+    const yAnchor = grounded ? groundAnchor(item.kind) : 0.5;
+    const gravel = isGravel(item.kind);
     return (
       <span
         className={s.plant}
         data-idx={i}
+        data-gravel={gravel}
+        data-tree={isTree(item.kind)}
+        data-grounded={grounded}
         data-selected={active === i}
         key={i}
         style={{
           left: pct(item.x),
           top: pct(item.y),
           height: pct(size),
-          width: pct(size),
-          zIndex: 2 + Math.round(item.y * 1000),
+          width: grounded ? "auto" : pct(size),
+          transform: "translate(-50%,-" + pct(yAnchor) + ")",
+          zIndex: gravel ? 1 : 2 + Math.round(item.y * 1000),
         }}
       >
         <i
           data-kind={item.kind}
-          style={{ backgroundImage: "url(" + asset(item.kind) + ")" }}
+          style={
+            {
+              backgroundImage:
+                "url(" + (grounded ? groundAsset : asset)(item.kind) + ")",
+              "--base": pct(yAnchor),
+            } as React.CSSProperties
+          }
         />
       </span>
     );
@@ -91,7 +116,7 @@ export function CampusWalk({
   const [failed, fail] = useState<string>();
   const start = useRef<[number, number] | null>(null);
   const scene = original ? officialPhoto : sceneUrl(place);
-  const z = tourZones[place];
+  const z = plan && isGroundPlan(plan) ? plan : tourZones[place];
   const pick = (i: number) => {
     onPick((i + 6) % 6);
   };
@@ -150,7 +175,7 @@ export function CampusWalk({
                 height: pct(z.h),
               }}
             >
-              <PlantedItems items={plan.items} />
+              <PlantedItems grounded={isGroundPlan(plan)} items={plan.items} />
             </div>
           )}
           <div className={s.tag}>
