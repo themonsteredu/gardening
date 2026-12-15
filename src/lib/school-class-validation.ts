@@ -1,3 +1,4 @@
+import {zonesSchema} from "./florist";
 import { z } from "zod";
 import { findLandscapeMaterial } from "@/data/landscape-materials";
 import type { LandscapeGalleryEntry } from "@/domain/models";
@@ -37,6 +38,7 @@ const campus = z.strictObject({
 }) satisfies z.ZodType<CampusModel>;
 
 const classCreation = z.strictObject({
+  zones: zonesSchema.optional(),
   campus,
   className: z.string().trim().min(1).max(50),
   idempotencyKey: z.uuid().optional(),

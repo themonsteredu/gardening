@@ -13,15 +13,15 @@ export default function HomePage() {
       <main>
         <section className="hero-section">
           <div className="hero-copy">
-            <p className="eyebrow">조경전문가 직업체험</p>
+            <p className="eyebrow">MOAKIT SCHOOL+　·　플로리스트</p>
             <h1>
-              우리가 매일 지나는 학교,
+              AI로 공간을 설계하고,
               <br />
-              <em>직접 설계해 볼까요?</em>
+              <em>우리 학교에 자연을 더하다</em>
             </h1>
             <p className="hero-description">
-              실제 학교 사진 위에 조경 재료를 배치하고,
-              미니조경 작품까지 만드는 하나의 설계 프로젝트입니다.
+              학교 사진에서 꾸밀 공간을 고르고 나무와 꽃을 직접 놓아요.
+              내가 만든 정원을 작은 유리병에 담아 보세요.
             </p>
             <div className="hero-actions">
               <Link className="button button--primary button--large" href="/join">
@@ -106,3 +106,4 @@ export default function HomePage() {
     </div>
   );
 }
+

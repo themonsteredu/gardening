@@ -31,6 +31,7 @@ export interface Point2D {
 }
 
 export interface SchoolProject {
+  zones?: import("@/lib/florist").Zone[];
   campusModel?: CampusModel;
   sharedClass?: boolean;
   id: string;

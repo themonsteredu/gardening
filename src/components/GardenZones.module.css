@@ -1,0 +1,70 @@
+.box {
+  padding: 18px;
+  margin: 16px 0;
+  background: #fff;
+  color: #153d36;
+  border: 1px solid #d1e5dd;
+  border-radius: 14px;
+  line-height: 1.7;
+}
+.box .map {
+  position: relative;
+  margin: 12px auto;
+  max-width: 1100px;
+  cursor: crosshair;
+}
+.map img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.map span {
+  position: absolute;
+  overflow: hidden;
+  background: #16473a33;
+  border: 2px solid #fff;
+  color: white;
+  font-weight: bold;
+  text-shadow: 0 1px 3px #000;
+}
+.map [data-active="true"] {
+  background: #03654688;
+  border-color: #ffdf68;
+  z-index: 2;
+}
+.map i {
+  position: absolute;
+  background: center/contain no-repeat;
+  transform: translate(-50%, -50%);
+}
+.map b {
+  position: relative;
+  background: #153d36b0;
+  font-size: 13px;
+}
+.box button {
+  margin: 4px;
+  padding: 8px 14px;
+  min-height: 44px;
+  border: 1px solid #8ead9f;
+  background: #fff;
+  color: #153d36;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.box button[aria-pressed="true"] {
+  background: #00654f;
+  color: white;
+}
+.box button:disabled {
+  opacity: 0.6;
+}
+.box label {
+  display: block;
+  margin: 8px 0;
+}
+.box input {
+  accent-color: #00654f;
+  width: 72%;
+  padding: 5px;
+}

@@ -39,6 +39,13 @@ export const DEMO_MINI_GARDEN_KIT: MiniGardenKit = {
       actualSizeCm: null,
     },
     {
+      id: "demo-blue-sand",
+      name: "하늘색 모래",
+      type: "layer",
+      photoUrl: null, photoStorageKey: null, photoMimeType: null, photoName: null,
+      modelAssetUrl: null, color: "#77cfdf", availableQuantity: null, actualSizeCm: null,
+    },
+    {
       id: "demo-small-gravel",
       name: "작은 자갈",
       type: "scatter",
