@@ -1,4 +1,5 @@
 import {design,fits,quota,type Seat} from "./florist";
+import { tourZones } from "./campus-tour";
 import {z} from "zod";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { ZodError } from "zod";
@@ -94,10 +95,12 @@ function hash(value: string) {
 }
 
 export async function createSchoolClass(request: Request) {
-  const { campus, className, idempotencyKey, zones } = parseClassCreation(await readBody(request, 500_000));
+  const { campus, className, idempotencyKey, zones: suppliedZones } = parseClassCreation(await readBody(request, 500_000));
+  const tour = campus.kind === "bongsun" && !campus.frontPhoto && !suppliedZones;
+  const zones = tour ? tourZones : suppliedZones;
   const secret = process.env.GARDENING_STORAGE_TOKEN || (localDevelopment() ? "development-school-garden" : "");
   if (!secret) throw new Error("Shared class storage is not configured");
-  const seed = (idempotencyKey || randomUUID()) + hash(JSON.stringify(zones?[campus,className,zones]:[campus,className]));
+  const seed = (idempotencyKey || randomUUID()) + hash(JSON.stringify(tour ? [campus,className,"bongsun-v1"] : zones ? [campus,className,zones] : [campus,className]));
   const derive = (label: string) => createHmac("sha256", secret).update(label).update(seed).digest();
   const teacherKey = derive("teacher:").toString("hex");
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -105,6 +108,7 @@ export async function createSchoolClass(request: Request) {
     const entropy = derive("code:" + attempt + ":");
     const code = Array.from(entropy.subarray(0, 9), byte => alphabet[byte % alphabet.length]).join("");
     const project: SchoolProject = {
+      ...(tour ? { campusTour: "bongsun-v1" as const } : {}),
       ...(zones ? {zones} : {}),
       id: "class-" + derive("id:").subarray(0, 16).toString("hex"), sharedClass: true, campusModel: campus,
       schoolName: campus.schoolName, className, title: campus.schoolName + " 본관 정원 꾸미기",

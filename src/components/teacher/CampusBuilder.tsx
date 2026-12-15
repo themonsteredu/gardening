@@ -1,4 +1,5 @@
 "use client";
+import {TeacherWalk} from "@/components/CampusWalk";
 import {ZoneSetup,ClassMap} from "@/components/GardenZones";
 import {defaults} from "@/lib/florist";
 
@@ -79,7 +80,7 @@ export function CampusBuilder() {
   const locked = draft.kind === "bongsun";
   const zonePhoto=draft.frontPhoto||"";
   const zones=marked?.photo===zonePhoto?marked.zones:defaults.map(z=>({...z,outline:undefined}));
-  const needsZones=Boolean(zonePhoto||locked)&&zones.some(z=>!z.outline);
+  const needsZones=Boolean(zonePhoto&&!locked)&&zones.some(z=>!z.outline);
   const busy = saving || opening;
   const homepage = officialLink(draft.sourceUrl);
 
@@ -258,7 +259,7 @@ export function CampusBuilder() {
     try {
       const res = await fetch("/api/school-classes", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campus: draft, zones: draft.frontPhoto||locked?zones:undefined, className: className.trim(), idempotencyKey: creationKey.current }),
+        body: JSON.stringify({ campus: draft, zones: !locked && draft.frontPhoto?zones:undefined, className: className.trim(), idempotencyKey: creationKey.current }),
       });
       if (!res.ok) throw new Error();
       const created: ClassResult = await res.json();
@@ -276,13 +277,29 @@ export function CampusBuilder() {
   const example = catalogue.find(model => model.kind === "bongsun");
   const displayedCampus = ready ? draft : !draft.schoolName.trim() ? example : undefined;
 
+  const classPanel=ready && <section className={styles.classCard} style={{minWidth:0}} aria-label="반 수업 열기">
+              <h2>이 학교로 수업 열기</h2>
+              {!locked&&shared?.project.zones?<ClassMap project={shared.project}/>:locked?<p className={styles.help}>6곳의 화단이 준비됐어요. 장소마다 5명씩 총 30명이 참여할 수 있어요.</p>: !shared&&draft.frontPhoto?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} key={zonePhoto} change={zones=>mark({photo:zonePhoto,zones})}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
+              <form onSubmit={openClass}><label className={styles.field} htmlFor="campus-class">학년·반 또는 수업 이름</label>
+                <div className={styles.row} style={{flexWrap:"wrap"}}><input style={{minWidth:"9rem"}} id="campus-class" disabled={busy} maxLength={50} value={className} placeholder="예) 1학년 2반"
+                  onChange={event => { clearFeedback(); setClassName(event.target.value); }} required />
+                  <button className={styles.primary} type="submit" disabled={busy || processingPhoto || loadingLogo || !className.trim() || needsZones || Boolean(shared)}>{opening ? "여는 중…" : "수업 열기"}</button>
+                </div>
+              </form>
+              {shared && <div className={styles.share}><h3>{shared.project.className} 학생 입장</h3><ClassJoinShare code={shared.project.classCode} />
+                <div className={styles.classLinks}>
+                  <Link className={styles.secondary} href="/teacher/lesson">조경전문가 수업 PPT</Link>
+                  <Link className={styles.source} href="/teacher">수업 설계실로 돌아가기 →</Link>
+                </div>
+              </div>}
+            </section>;
   return (
     <div className={styles.page}>
       <AppHeader compact current="teacher" />
       <main className={styles.main}>
         <Link className={styles.back} href="/teacher">← 수업 설계실</Link>
         <header className={styles.header}>
-          <div><h1>학교 본관 만들기</h1><p>출강할 학교의 본관을 만들고, 그 학교에서 학생들이 꾸밀 정원을 열어 주세요.</p></div>
+          <div><h1>학교 공간 준비하기</h1><p>학교를 선택하고 학생들이 꾸밀 공간을 확인하세요.</p></div>
           <label className={styles.savedSelect}>이 기기의 학교 목록
             <select disabled={busy} value={storedId} onChange={event => chooseModel(catalogue.find(model => model.id === event.target.value))}>
               <option value="">새 학교 만들기</option>
@@ -291,12 +308,12 @@ export function CampusBuilder() {
           </label>
         </header>
         <div className={styles.columns}>
-          <section className={styles.formCard} aria-label="학교와 본관 자료">
+          <div style={{minWidth:0,display:"grid",gridTemplateColumns:"minmax(0,1fr)",gap:16}}><section className={styles.formCard} aria-label="학교와 본관 자료">
             <h2>출강할 학교</h2>
             {locked ? (
               <div className={styles.registered}>
-                <h3>{draft.schoolName}</h3><p>{draft.region} · 등록된 360° 모형</p>
-                <button type="button" className={styles.secondary} disabled={busy} onClick={() => chooseModel(undefined)}>다른 학교 만들기</button>
+                <h3>{draft.schoolName}</h3><p>{draft.region} · 학교 탐색 · 6개 장소</p>
+                <button type="button" className={styles.secondary} disabled={busy} onClick={() => chooseModel(undefined)}>다른 학교 만들기</button><p><Link className={styles.source} href="/student/bongsun-tour" target="_blank">학생 화면에서 둘러보기 ↗</Link></p>
               </div>
             ) : <>
               <form onSubmit={search}>
@@ -346,8 +363,12 @@ export function CampusBuilder() {
             </>}
           </section>
 
+          {locked&&classPanel}</div>
           <div className={styles.right}>
-            <section className={styles.previewCard} ref={previewRef} aria-label="본관 모형 미리보기">
+            {displayedCampus?.kind==="bongsun"?<section className={styles.previewCard} ref={previewRef} aria-label="학교 공간 미리보기">
+             <div className={styles.previewHeading}><h2>봉선중학교 · 공간 둘러보기</h2>{!locked&&<button className={styles.secondary} type="button" disabled={busy} onClick={()=>chooseModel(example)}>이 학교 선택</button>}</div>
+             {shared?.project.campusTour?<div style={{padding:"0 16px 16px"}}><ClassMap project={shared.project}/></div>:<TeacherWalk/>}
+            </section>:<section className={styles.previewCard} ref={previewRef} aria-label="본관 모형 미리보기">
               <div className={styles.previewHeading}><h2>{displayedCampus?.schoolName || "본관 미리보기"}</h2>
                 {displayedCampus && <span>{ready ? "좌우로 끌어 보기" : "등록된 모형 예시"}</span>}
               </div>
@@ -361,23 +382,8 @@ export function CampusBuilder() {
                   : "뒤뜰과 건물 옆면은 조경 수업을 위해 구성한 공간이에요."}</p>
                 {ready && !locked && <button className={styles.secondary} disabled={busy || processingPhoto || loadingLogo} type="button" onClick={() => void save()}>{saving ? "저장 중…" : "학교 목록에 저장"}</button>}
               </div>
-            </section>
-            {ready && <section className={styles.classCard} aria-label="반 수업 열기">
-              <h2>이 학교로 수업 열기</h2>
-              {shared?.project.zones?<ClassMap project={shared.project}/>: !shared&&(draft.frontPhoto||locked)?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} key={zonePhoto} change={zones=>mark({photo:zonePhoto,zones})}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
-              <form onSubmit={openClass}><label className={styles.field} htmlFor="campus-class">학년·반 또는 수업 이름</label>
-                <div className={styles.row}><input id="campus-class" disabled={busy} maxLength={50} value={className} placeholder="예) 1학년 2반"
-                  onChange={event => { clearFeedback(); setClassName(event.target.value); }} required />
-                  <button className={styles.primary} type="submit" disabled={busy || processingPhoto || loadingLogo || !className.trim() || needsZones || Boolean(shared)}>{opening ? "여는 중…" : "수업 열기"}</button>
-                </div>
-              </form>
-              {shared && <div className={styles.share}><h3>{shared.project.className} 학생 입장</h3><ClassJoinShare code={shared.project.classCode} />
-                <div className={styles.classLinks}>
-                  <Link className={styles.secondary} href="/teacher/lesson">조경전문가 수업 PPT</Link>
-                  <Link className={styles.source} href="/teacher">수업 설계실로 돌아가기 →</Link>
-                </div>
-              </div>}
             </section>}
+            {!locked&&classPanel}
             {notice && <p className={styles.status} role="status">{notice}</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
           </div>

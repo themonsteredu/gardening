@@ -135,12 +135,12 @@ export function JoinExperience({ bongsunPreset, initialCode = "" }: { bongsunPre
           <h1>
             오늘부터 나는
             <br />
-            <em>3D 학교 조경 설계자</em>입니다.
+            <em>학교 정원 설계자</em>입니다.
           </h1>
           <p>
-            {isBongsunPractice
-              ? "봉선중학교 본관 앞과 수업용 뒤뜰에 꽃과 나무를 심어 보세요."
-              : previewProject ? previewProject.schoolName + " 본관을 돌려 보며 앞마당과 뒤뜰에 꽃과 나무를 심어 보세요." : "선생님이 준비한 학교 공간에 꽃과 나무를 심고 우리 반 정원을 설계해 보세요."}
+            {isBongsunPractice||previewProject?.campusTour
+              ? "봉선중학교 지도를 보며 여섯 곳을 둘러보고, 친구들을 위한 정원을 설계해 보세요."
+              : previewProject ? previewProject.schoolName + "에서 꾸미고 싶은 공간을 선택하고 꽃과 나무를 심어 보세요." : "선생님이 준비한 학교 공간에 꽃과 나무를 심고 우리 반 정원을 설계해 보세요."}
           </p>
           {!isBongsunPractice && !initialCode && <PlanPreview variant="student" />}
           <div className="join-principle">

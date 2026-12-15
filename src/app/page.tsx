@@ -20,7 +20,7 @@ export default function HomePage() {
               <em>우리 학교에 자연을 더하다</em>
             </h1>
             <p className="hero-description">
-              <span>학교 사진에서 꾸밀 공간을 고르고 나무와 꽃을 직접 놓아요.</span>
+              <span>학교를 둘러보고 나무와 꽃을 심을 곳을 골라요.</span>
               <span>내가 만든 정원을 작은 유리병에 담아 보세요.</span>
             </p>
             <div className="hero-actions">
@@ -32,6 +32,7 @@ export default function HomePage() {
                 교사 수업 준비
               </Link>
             </div>
+            <Link href="/student/bongsun-tour" style={{display:"inline-flex",alignItems:"center",color:"#265643",fontWeight:600,minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>봉선중학교 여섯 곳 둘러보기　→</Link>
             <dl className="hero-facts">
               <div>
                 <dt>01</dt>
@@ -39,7 +40,7 @@ export default function HomePage() {
               </div>
               <div>
                 <dt>02</dt>
-                <dd>학교 사진 위 재료 배치</dd>
+                <dd>화단에 식물 배치</dd>
               </div>
               <div>
                 <dt>03</dt>
@@ -106,4 +107,5 @@ export default function HomePage() {
     </div>
   );
 }
+
 

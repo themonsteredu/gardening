@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { POST } from "@/app/api/florist/route";
-import { readSchoolClass } from "@/lib/school-class-server";
-vi.mock("@/lib/school-class-server", () => ({ readSchoolClass: vi.fn() }));
+import { rm } from "node:fs/promises";
+import * as classes from "@/lib/school-class-server";
+import { sceneUrl, tourZones } from "@/lib/campus-tour";
+import { BONGSUN_CAMPUS } from "@/lib/campus-model";
 it("sends a decorated crop and pastes the generated image only inside the student's area", async () => {
   const make = (background: string) =>
     sharp({ create: { width: 200, height: 200, channels: 3, background } })
@@ -10,7 +12,7 @@ it("sends a decorated crop and pastes the generated image only inside the studen
       .toBuffer();
   const photo = (await make("white")).toString("base64");
   const output = (await make("red")).toString("base64");
-  vi.mocked(readSchoolClass).mockResolvedValue(
+  const read = vi.spyOn(classes, "readSchoolClass").mockResolvedValue(
     Response.json({
       project: {
         status: "open",
@@ -79,7 +81,93 @@ it("sends a decorated crop and pastes the generated image only inside the studen
     expect(bytes[(70 * 200 + 70) * 3 + 1]).toBe(255);
     expect(bytes[(100 * 200 + 100) * 3 + 1]).toBeLessThan(20);
   } finally {
+    read.mockRestore();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  }
+});
+
+it("uses the chosen courtyard scene of a new Bongsun class without a front photo and leaves its background intact", async () => {
+  for (const key of [
+    "VERCEL",
+    "GARDENING_SUPABASE_URL",
+    "GARDENING_SUPABASE_PUBLISHABLE_KEY",
+    "GARDENING_STORAGE_TOKEN",
+  ])
+    vi.stubEnv(key, undefined);
+  vi.stubEnv("OPENAI_API_KEY", "test-fixture");
+  const request = (data: object) =>
+    new Request("http://localhost/api/florist", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  let code: string | undefined;
+  try {
+    const response = await classes.createSchoolClass(
+      request({ campus: BONGSUN_CAMPUS, className: "뒤뜰" }),
+    );
+    const { project } = await response.json();
+    code = project.classCode;
+    expect(project.campusTour).toBe("bongsun-v1");
+    expect(project.zones).toEqual(tourZones);
+    const place = 5;
+    const zone = tourZones[place];
+    const points = zone.outline!;
+    const center = points.reduce(
+      (p, v) => ({
+        ...p,
+        x: p.x + v.x / points.length,
+        y: p.y + v.y / points.length,
+      }),
+      { x: 0, y: 0 },
+    );
+    const item = { ...center, size: 0.12, kind: 2 };
+    const session = crypto.randomUUID();
+    const plan = { ...zone, place, mood: 1, items: [item] };
+    const fake = vi.fn(async (_url: string, options: RequestInit) => {
+      const form = options.body as FormData;
+      expect(form.get("prompt")).toContain("ground-level");
+      const red = await sharp({
+        create: { width: 48, height: 48, channels: 3, background: "red" },
+      })
+        .png()
+        .toBuffer();
+      return Response.json({ data: [{ b64_json: red.toString("base64") }] });
+    });
+    vi.stubGlobal("fetch", fake);
+    const invalid = await POST(
+      request({ code, session, plan: { ...plan, items: [{ ...item, x: 0 }] } }),
+    );
+    expect(invalid.status).toBe(400);
+    expect(fake).not.toHaveBeenCalled();
+    const result = await POST(request({ code, session, plan }));
+    expect(result.status).toBe(200);
+    expect(fake).toHaveBeenCalledOnce();
+    const before = await sharp("public" + sceneUrl(place))
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const after = await sharp(Buffer.from(await result.arrayBuffer()))
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const { width, height } = before.info;
+    expect(after.info).toMatchObject({ width, height });
+    const protectedRows = Math.floor(zone.y * height) * width * 3;
+    expect(
+      after.data
+        .subarray(0, protectedRows)
+        .equals(before.data.subarray(0, protectedRows)),
+    ).toBe(true);
+    const x = Math.floor(width * (zone.x + item.x * zone.w));
+    const y = Math.floor(height * (zone.y + item.y * zone.h));
+    const offset = (y * width + x) * 3;
+    expect([...after.data.subarray(offset, offset + 3)]).toEqual([255, 0, 0]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    if (code)
+      await rm("work/school-classes/" + code, { recursive: true, force: true });
   }
 });

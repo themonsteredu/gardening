@@ -2,6 +2,7 @@ import sharp from "sharp";
 import path from "node:path";
 import { z } from "zod";
 import { readSchoolClass } from "@/lib/school-class-server";
+import { itemScale, sceneUrl } from "@/lib/campus-tour";
 import { fits, type Zone, asset, design, moods, palette } from "@/lib/florist";
 
 export const maxDuration = 120;
@@ -27,39 +28,44 @@ export async function POST(req: Request) {
   let reserved = false;
   try {
     const { project } = await (await readSchoolClass(code)).json();
+    const tour =
+      project?.campusTour === "bongsun-v1" && project?.sharedClass === true;
     const photo = project?.campusModel?.frontPhoto;
     const zone: Zone | undefined = project?.zones?.[d.place];
     if (
       !zone?.outline ||
       !d.items.every((t) => fits(zone, t)) ||
-      !zone ||
       (["x", "y", "w", "h"] as const).some((k) => zone[k] !== d[k])
     )
       return error("선생님이 정한 구역을 확인해 주세요.", 400);
-    if (project?.status !== "open" || !photo)
+    if (project?.status !== "open" || (!tour && !photo))
       return error("선생님이 등록한 수업 사진이 필요해요.", 403);
     if ((usage.get(id) ?? 0) >= 2 || (usage.get(code) ?? 0) >= 60)
       return error("오늘의 AI 시안을 모두 사용했어요.", 429);
     for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 0) + 1);
     reserved = true;
-    const original = await sharp(Buffer.from(photo.split(",")[1], "base64"), {
-      limitInputPixels: 24000000,
-    })
-      .rotate()
-      .resize(1500, 1200, { fit: "inside", withoutEnlargement: true })
-      .png()
-      .toBuffer({ resolveWithObject: true });
+    // Only a verified class can select a bundled scene. No path comes from the client.
+    const source = tour
+      ? sharp(path.join(process.cwd(), "public", sceneUrl(d.place)))
+      : sharp(Buffer.from(photo.split(",")[1], "base64"), {
+          limitInputPixels: 24000000,
+        })
+          .rotate()
+          .resize(1500, 1200, { fit: "inside", withoutEnlargement: true });
+    const original = await source.png().toBuffer({ resolveWithObject: true });
     const { width: W, height: H } = original.info;
     const left = Math.floor(d.x * W),
       top = Math.floor(d.y * H),
       width = Math.floor(d.w * W),
       height = Math.floor(d.h * H);
     // Preserve perspective by showing the model the surroundings at the original aspect ratio.
-    const side = Math.max(
-      width,
-      height,
-      Math.min(Math.max(W, H), Math.round(Math.max(width, height) * 1.9)),
-    );
+    const side = tour
+      ? Math.max(W, H)
+      : Math.max(
+          width,
+          height,
+          Math.min(Math.max(W, H), Math.round(Math.max(width, height) * 1.9)),
+        );
     const origin = (pos: number, length: number, extent: number) =>
       Math.max(
         Math.min(0, extent - side),
@@ -138,10 +144,15 @@ export async function POST(req: Request) {
       .toBuffer();
     const maskFile = await sharp(mask).resize(1024, 1024).png().toBuffer();
     const layers = [];
-    for (const item of d.items) {
+    const items = tour ? [...d.items].sort((a, b) => a.y - b.y) : d.items;
+    for (const item of items) {
       const side = Math.max(
         1,
-        Math.round(item.size * Math.min(width, height) * scale),
+        Math.round(
+          (tour ? itemScale(item) : item.size) *
+            Math.min(width, height) *
+            scale,
+        ),
       );
       const icon = await sharp(
         path.join(process.cwd(), "public", asset(item.kind)),
@@ -172,7 +183,10 @@ export async function POST(req: Request) {
     );
     form.set(
       "prompt",
-      "Keep this EXACT aerial photograph and camera distance. Only add a small planted bed on the existing ground in the transparent mask. Do not add any buildings or change the ground beyond the plants. Blend the pasted plants and props into the original scene, preserving their locations, buildings, paths and perspective. No people, text or extra structures. Theme " +
+      (tour
+        ? "Preserve this exact ground-level school view, camera angle and distance. Root plants in the bare soil and ground each prop with realistic contact shadows. Match the lighting and depth of the scene. Keep the existing bed border, paving, facade and windows intact. "
+        : "Preserve this exact school photograph, camera angle and distance. ") +
+        "Work only inside the transparent mask. Blend the pasted plants and props into the scene at the student's chosen locations and relative sizes. Preserve buildings, paths, playgrounds and perspective. No people, text or extra structures. Theme " +
         moods[d.mood] +
         ". Layout in percent from top left: " +
         d.items

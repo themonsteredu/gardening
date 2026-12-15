@@ -12,7 +12,7 @@ import { MiniGardenObjectStudio } from "@/components/student/MiniGardenObjectStu
 import { MiniGardenMakingPlan } from "@/components/student/MiniGardenMakingPlan";
 import { MiniGardenFinalComparison } from "@/components/student/MiniGardenFinalComparison";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
-import { DEMO_PROJECT } from "@/data/demo-project";
+import { BONGSUN_PRACTICE_PROJECT, DEMO_PROJECT } from "@/data/demo-project";
 import type { SchoolProject, StudentSession } from "@/domain/models";
 import { getSharedProjectSnapshotStorageKey, getStudentSessionStorageKey, MINI_GARDEN_KITS_STORAGE_KEY, parseStoredMiniGardenKits, parseStoredProject, PROJECT_STORAGE_KEY } from "@/lib/project-store";
 import { useBrowserStorageValue, writeBrowserStorage } from "@/lib/use-browser-storage";
@@ -46,6 +46,7 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
   const teacherProject = useMemo(() => parseStoredProject(teacherProjectValue), [teacherProjectValue]);
   const storedContext = sessionContext ?? localContext;
   const context = useMemo(() => {
+    if(sessionId==="bongsun-tour")return {...fallbackContext,project:BONGSUN_PRACTICE_PROJECT};
     if (!storedContext) return { ...fallbackContext, project: teacherProject };
     try {
       const parsed = JSON.parse(storedContext) as StoredStudentContext;
@@ -54,7 +55,7 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
     } catch {
       return { ...fallbackContext, project: teacherProject };
     }
-  }, [fallbackContext, storedContext, teacherProject]);
+  }, [fallbackContext, storedContext, teacherProject, sessionId]);
   const classSnapshot = useBrowserStorageValue("local", getSharedProjectSnapshotStorageKey(context.project.id));
   const sessionProject = useMemo(() => {
     if (!context.project.sharedClass || !classSnapshot) return context.project;
@@ -176,3 +177,4 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
     </div>
   );
 }
+

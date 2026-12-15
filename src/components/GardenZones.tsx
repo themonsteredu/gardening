@@ -1,4 +1,5 @@
 "use client";
+import {TourGallery} from "./CampusWalk";
 import { useState, useEffect } from "react";
 import {
   asset,
@@ -213,6 +214,7 @@ export function ClassMap({ project }: { project: SchoolProject }) {
   const [selected, pick] = useState<Record<number, number>>({});
   const zones = project.zones;
   if (!zones) return null;
+  if(project.campusTour==="bongsun-v1")return <TourGallery seats={seats} error={error}/>;
   return (
     <div className={s.box}>
       <h3>
