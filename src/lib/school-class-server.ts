@@ -1,3 +1,5 @@
+import {design,quota,type Seat} from "./florist";
+import {z} from "zod";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { ZodError } from "zod";
 import type { LandscapeGalleryEntry, SchoolProject } from "@/domain/models";
@@ -92,10 +94,10 @@ function hash(value: string) {
 }
 
 export async function createSchoolClass(request: Request) {
-  const { campus, className, idempotencyKey } = parseClassCreation(await readBody(request, 500_000));
+  const { campus, className, idempotencyKey, zones } = parseClassCreation(await readBody(request, 500_000));
   const secret = process.env.GARDENING_STORAGE_TOKEN || (localDevelopment() ? "development-school-garden" : "");
   if (!secret) throw new Error("Shared class storage is not configured");
-  const seed = (idempotencyKey || randomUUID()) + hash(JSON.stringify([campus, className]));
+  const seed = (idempotencyKey || randomUUID()) + hash(JSON.stringify(zones?[campus,className,zones]:[campus,className]));
   const derive = (label: string) => createHmac("sha256", secret).update(label).update(seed).digest();
   const teacherKey = derive("teacher:").toString("hex");
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -103,6 +105,7 @@ export async function createSchoolClass(request: Request) {
     const entropy = derive("code:" + attempt + ":");
     const code = Array.from(entropy.subarray(0, 9), byte => alphabet[byte % alphabet.length]).join("");
     const project: SchoolProject = {
+      ...(zones ? {zones} : {}),
       id: "class-" + derive("id:").subarray(0, 16).toString("hex"), sharedClass: true, campusModel: campus,
       schoolName: campus.schoolName, className, title: campus.schoolName + " 본관 정원 꾸미기",
       mission: "우리 학교 본관 앞마당과 뒤뜰을 지나는 친구들을 위한 정원을 설계해 보세요.",
@@ -126,7 +129,7 @@ export async function readSchoolClass(raw: string) {
 export async function listSchoolWorks(raw: string) {
   const result = await execute("list", classCode(raw));
   verify(result);
-  return reply({ entries: result.entries });
+  return reply({ entries: result.entries?.filter(e=>!e.studentSessionId.startsWith("garden:")) });
 }
 
 export async function submitSchoolWork(raw: string, request: Request) {
@@ -134,4 +137,36 @@ export async function submitSchoolWork(raw: string, request: Request) {
   const result = await execute("submit", classCode(raw), { entry, editHash: hash(editKey) });
   verify(result);
   return reply({ saved: true });
+}
+
+// The storage RPC atomically creates a seat or updates it only with its owner's
+// digest. The colon namespace cannot be created by regular gallery submissions.
+const seatInput=z.object({code:z.string(),editKey:z.string().regex(/^[0-9a-f]{64}$/).optional(),zone:z.number().int().min(0).max(5).optional(),nickname:z.string().trim().min(1).max(40).optional(),plan:design.optional()});
+export async function gardenRoom(request:Request){
+ const {code:raw,editKey,zone,nickname,plan}=seatInput.parse(await readBody(request,18000));
+ const code=classCode(raw);
+ const owner=editKey?hash(code+":"+editKey):"";
+ const list=await execute("list",code);
+ verify(list);
+ type Row=Seat & {owner:string};
+ const rows=(list.entries??[]).filter(e=>e.studentSessionId.startsWith("garden:")) as unknown as Row[];
+ if(zone===undefined)return reply({seats:rows.map(r=>({zone:r.zone,seat:r.seat,nickname:r.nickname,plan:r.plan,mine:r.owner===owner}))});
+ if(!owner||!nickname)throw new HttpError(400,"다시 입장해 주세요.");
+ const room=await execute("get",code);verify(room);
+ const project=room.project;
+ const bounds=project?.zones?.[zone];
+ if(!bounds||project?.status!=="open")throw new HttpError(400,"구역 수업을 먼저 열어 주세요.");
+ const mine=rows.find(r=>r.owner===owner);
+ if(mine&&mine.zone!==zone)throw new HttpError(409,"이미 선택한 구역에서 이어서 꾸며 주세요.");
+ if(plan && (!mine||!plan.items.length||plan.place!==zone||(["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])))throw new HttpError(400,"선택한 구역을 확인해 주세요.");
+ if(mine&&!plan)return reply({saved:true});
+ for(let seat=0;seat<quota;seat++){
+ if(mine?seat!==mine.seat:rows.some(r=>r.zone===zone&&r.seat===seat))continue;
+ const id="garden:"+zone+":"+seat;
+ const entry={id,studentSessionId:id,schoolProjectId:project.id,submittedAt:new Date().toISOString(),zone,seat,owner,nickname,plan};
+ const result=await execute("submit",code,{entry,editHash:hash("edit:"+owner)});
+ if(result.status===403)continue;
+ verify(result);return reply({saved:true});
+ }
+ throw new HttpError(409,"이 구역은 5명이 모두 찼어요. 다른 구역을 골라 주세요.");
 }

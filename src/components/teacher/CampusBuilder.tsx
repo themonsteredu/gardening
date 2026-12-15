@@ -1,4 +1,6 @@
 "use client";
+import {ZoneSetup,ClassMap} from "@/components/GardenZones";
+import {defaults} from "@/lib/florist";
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -48,6 +50,7 @@ async function prepareLogo(file: File) {
 
 export function CampusBuilder() {
   const [catalogue, setCatalogue] = useState<CampusModel[]>([BONGSUN_CAMPUS]);
+  const [zones,setZones]=useState(defaults);
   const [draft, setDraft] = useState<CampusModel>(newModel);
   const [ready, setReady] = useState(false);
   const [storedId, setStoredId] = useState("");
@@ -252,7 +255,7 @@ export function CampusBuilder() {
     try {
       const res = await fetch("/api/school-classes", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campus: draft, className: className.trim(), idempotencyKey: creationKey.current }),
+        body: JSON.stringify({ campus: draft, zones: draft.frontPhoto||locked?zones:undefined, className: className.trim(), idempotencyKey: creationKey.current }),
       });
       if (!res.ok) throw new Error();
       const created: ClassResult = await res.json();
@@ -311,7 +314,7 @@ export function CampusBuilder() {
                 <input disabled={busy} value={draft.region} maxLength={100} placeholder="예) 광주광역시 남구" onChange={event => changeAppearance({ region: event.target.value })} />
               </label>
               <hr />
-              <h2>본관 정면</h2>
+              <h2>학교 전경 사진 한 장</h2>
               {!homepage && !loadingPhotos && !draft.frontPhoto && !photoNote && <p className={styles.help}>학교를 검색해 선택하면 공식 홈페이지에서 사진을 찾아요. 사진 없이 층수와 색만으로도 모형을 만들 수 있어요.</p>}
               {homepage && <a className={styles.source} href={homepage} target="_blank" rel="noreferrer">학교 공식 홈페이지 ↗</a>}
               <fieldset className={styles.resetFieldset} disabled={busy}>
@@ -358,6 +361,7 @@ export function CampusBuilder() {
             </section>
             {ready && <section className={styles.classCard} aria-label="반 수업 열기">
               <h2>이 학교로 수업 열기</h2>
+              {shared?.project.zones?<ClassMap project={shared.project}/>: !shared&&(draft.frontPhoto||locked)?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} change={setZones}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
               <form onSubmit={openClass}><label className={styles.field} htmlFor="campus-class">학년·반 또는 수업 이름</label>
                 <div className={styles.row}><input id="campus-class" disabled={busy} maxLength={50} value={className} placeholder="예) 1학년 2반"
                   onChange={event => { clearFeedback(); setClassName(event.target.value); }} required />

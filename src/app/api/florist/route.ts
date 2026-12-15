@@ -28,6 +28,8 @@ export async function POST(req: Request) {
   try {
     const { project } = await (await readSchoolClass(code)).json();
     const photo = project?.campusModel?.frontPhoto;
+    const zone=project?.zones?.[d.place];
+    if(project?.zones&&(!zone||(["x","y","w","h"] as const).some(k=>zone[k]!==d[k])))return error("선생님이 정한 구역을 확인해 주세요.",400);
     if (project?.status !== "open" || !photo)
       return error("선생님이 등록한 수업 사진이 필요해요.", 403);
     if ((usage.get(id) ?? 0) >= 2 || (usage.get(code) ?? 0) >= 60)
@@ -123,3 +125,4 @@ export async function POST(req: Request) {
     );
   }
 }
+

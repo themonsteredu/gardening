@@ -15,7 +15,14 @@ export const moods = [
   "꽃을 관찰하는 정원",
   "함께 걷는 정원",
 ];
-export const places = ["본관 앞", "운동장 가장자리", "건물 옆", "자유 구역"];
+export const places = [
+  "본관 왼쪽 · 계절 정원",
+  "본관 오른쪽 · 꽃길",
+  "체육관 옆 · 숲속 정원",
+  "운동장 왼쪽 · 쉼터",
+  "운동장 오른쪽 · 생태 정원",
+  "운동장 앞 · 산책 정원",
+];
 const unit = z.number().min(0).max(1);
 export const design = z
   .object({
@@ -31,8 +38,8 @@ export const design = z
       .max(moods.length - 1),
     x: unit,
     y: unit,
-    w: z.number().min(0.22).max(0.8),
-    h: z.number().min(0.18).max(0.8),
+    w: z.number().min(0.1).max(0.8),
+    h: z.number().min(0.1).max(0.8),
     items: z
       .array(
         z.object({
@@ -111,3 +118,33 @@ export function translateGarden(d: Plan) {
   );
   return { objects, layers };
 }
+
+export const zonesSchema = z
+  .array(
+    z
+      .object({
+        name: z.string().trim().min(1).max(30),
+        x: unit,
+        y: unit,
+        w: z.number().min(0.1).max(0.8),
+        h: z.number().min(0.1).max(0.8),
+      })
+      .refine((v) => v.x + v.w <= 1.00001 && v.y + v.h <= 1.00001),
+  )
+  .length(6);
+export type Zone = z.infer<typeof zonesSchema>[number];
+export const defaults: Zone[] = places.map((name, i) => ({
+  name,
+  x: [0.34, 0.65, 0.03, 0.04, 0.72, 0.38][i],
+  y: [0.49, 0.6, 0.41, 0.77, 0.8, 0.76][i],
+  w: [0.29, 0.32, 0.26, 0.31, 0.26, 0.31][i],
+  h: [0.21, 0.18, 0.3, 0.21, 0.18, 0.22][i],
+}));
+export type Seat = {
+  zone: number;
+  seat: number;
+  nickname: string;
+  plan?: Plan;
+  mine?: boolean;
+};
+export const quota = 5;

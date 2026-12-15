@@ -1,4 +1,5 @@
 "use client";
+import {ClassMap} from "@/components/GardenZones";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -176,6 +177,7 @@ export function TeacherDashboard() {
           </div>
         </section>
 
+        {project.zones&&<ClassMap key={project.id} project={project}/>}
         <div className="dashboard-tabs" role="tablist" aria-label="교사 메뉴">
           <button
             type="button"

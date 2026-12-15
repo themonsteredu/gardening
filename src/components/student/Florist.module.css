@@ -202,3 +202,9 @@
     print-color-adjust: exact;
   }
 }
+
+.wrap .zone{position:absolute;background:#103d3577;color:#fff;border:2px solid white;border-radius:4px;min-height:0;padding:0;font-size:clamp(14px,2vw,23px);font-weight:700;text-shadow:0 1px 4px #162c24}
+.wrap .zone[aria-pressed=true]{background:#005835a8;color:white;border:3px solid #ffdf69;z-index:1}
+.wrap .zone:disabled{background:#262626a6;opacity:.75}
+.choices button:has(small){flex-direction:column}
+@media print{.gallery{display:none}}

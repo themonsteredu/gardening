@@ -8,13 +8,22 @@ import {
   gardenNotes,
   moods,
   palette,
-  places,
+  defaults,
+  quota,
   type Plan,
 } from "@/lib/florist";
 import { translateGarden } from "@/lib/florist";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
 import { getStudentMiniGardenDesignStorageKey } from "@/lib/project-store";
 import { writeBrowserStorage } from "@/lib/use-browser-storage";
+import {
+  ClassMap,
+  letters,
+  rect,
+  requestRoom,
+  useRoom,
+} from "@/components/GardenZones";
+import { getStudentWorkEditKey } from "@/lib/student-work-key";
 import s from "./Florist.module.css";
 
 const initial: Plan = {
@@ -53,7 +62,11 @@ export default function Florist({
     project.campusModel?.kind === "bongsun" ||
     project.classCode === "BONGSUN3D";
   const photo = source || "/assets/schools/bongsun/front-reference.jpg";
-  const [d, set] = useState(() => restore(key));
+  const [d, set] = useState(() => {
+    const saved = restore(key);
+    const { x, y, w, h } = (project.zones ?? defaults)[saved.place];
+    return { ...saved, x, y, w, h };
+  });
   const [step, go] = useState(0);
   const [active, select] = useState(-1);
   const [kind, pick] = useState(0);
@@ -92,13 +105,56 @@ export default function Florist({
       y: clamp((e.clientY - r.top) / r.height),
     };
   }
-  function moveArea(e: PointerEvent<HTMLDivElement>) {
-    if (step !== 0) return;
-    const { x, y } = point(e);
-    update({ x: clamp(x - d.w / 2, 1 - d.w), y: clamp(y - d.h / 2, 1 - d.h) });
+  const zones = project.zones ?? defaults;
+  const shared = !!(project.zones && project.sharedClass);
+  const [editKey] = useState(() =>
+    shared && typeof window !== "undefined"
+      ? getStudentWorkEditKey(session)
+      : undefined,
+  );
+  const room = useRoom(shared ? project.classCode : undefined, editKey);
+  const mine = room.seats.find((v) => v.mine);
+  const [locked, lock] = useState<number>();
+  const taken = mine?.zone ?? locked;
+  const total = (i: number) => room.seats.filter((v) => v.zone === i).length;
+  const unavailable = (i: number) =>
+    busy || (taken !== undefined ? taken !== i : total(i) >= quota);
+  function choose(i: number) {
+    if (unavailable(i)) return;
+    const { x, y, w, h } = zones[i];
+    update({ place: i, x, y, w, h });
+  }
+  async function proceed() {
+    if (step === 3) {
+      openKit();
+      return;
+    }
+    if (shared && (step === 0 || step === 1)) {
+      wait(true);
+      note("");
+      try {
+        await requestRoom({
+          code: project.classCode,
+          editKey,
+          nickname,
+          zone: d.place,
+          plan: step === 1 ? d : undefined,
+        });
+        lock(d.place);
+      } catch (e) {
+        note(e instanceof Error ? e.message : "다시 시도해 주세요.");
+        return;
+      } finally {
+        wait(false);
+        room.reload();
+      }
+    }
+    if (step === 0) choose(d.place);
+    toggle(false);
+    go(step + 1);
   }
   function place(e: PointerEvent<HTMLDivElement>, start: boolean) {
-    if (step !== 1) return;
+    if (step !== 1 || busy) return;
     const p = point(e);
     if (start) {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -211,15 +267,6 @@ export default function Florist({
             style={{ aspectRatio: editing ? (ratio * d.w) / d.h : ratio }}
             className={s.frame}
             data-edit={editing}
-            onPointerDown={(e) => {
-              if (step === 0) {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                moveArea(e);
-              }
-            }}
-            onPointerMove={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) moveArea(e);
-            }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -249,7 +296,7 @@ export default function Florist({
             )}
             <div
               className={s.area}
-              data-zone={step === 0}
+              data-zone={false}
               style={
                 editing
                   ? { inset: 0 }
@@ -282,12 +329,27 @@ export default function Florist({
                   />
                 ))}
             </div>
+            {step === 0 &&
+              zones.map((z, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className={s.zone}
+                  style={rect(z)}
+                  aria-label={letters[i] + " " + z.name}
+                  aria-pressed={d.place === i}
+                  disabled={unavailable(i)}
+                  onClick={() => choose(i)}
+                >
+                  {letters[i]}
+                </button>
+              ))}
           </div>
           <p>
             {!source && !bongsun
               ? "연습 사진 · 봉선중학교 (수업 사진 미등록)"
               : project.schoolName}
-            　/　{places[d.place]}　·　{moods[d.mood]}
+            　/　{zones[d.place].name}　·　{moods[d.mood]}
           </p>
           {missing && (
             <p role="alert">
@@ -296,8 +358,9 @@ export default function Florist({
           )}
           {step === 0 && (
             <p>
-              사진을 누르거나 끌어 초록 테두리를 옮겨요. 출입구와 운동하는
-              자리는 비워 주세요.
+              {shared
+                ? "정원은 구역마다 5명이에요. 꾸미기를 시작하면 담당 구역이 확정돼요."
+                : "연습 모드 · 사진 위에서 A~F 중 한 곳을 골라 보세요."}
             </p>
           )}
           {editing && (
@@ -310,52 +373,30 @@ export default function Florist({
         <aside>
           {step === 0 && (
             <>
-              <strong>꾸밀 곳을 고르고 위치를 맞춰요</strong>
+              <strong>한 장의 학교 사진, 여섯 정원</strong>
+              {room.error && <p role="alert">{room.error}</p>}
               <div className={s.choices}>
-                {places.map((p, i) => (
+                {zones.map((z, i) => (
                   <button
-                    key={p}
+                    type="button"
+                    key={i}
                     aria-pressed={d.place === i}
-                    onClick={() => {
-                      const [x, y, w, h] = [
-                        [0.25, 0.52, 0.5, 0.38],
-                        [0.48, 0.65, 0.31, 0.35],
-                        [0.67, 0.47, 0.3, 0.52],
-                        [d.x, d.y, d.w, d.h],
-                      ][i];
-                      update({ place: i, x, y, w, h });
-                    }}
+                    disabled={unavailable(i)}
+                    onClick={() => choose(i)}
                   >
-                    {p}
+                    {letters[i]} · {z.name}{" "}
+                    {shared && (
+                      <small>
+                        {taken === i
+                          ? "내 구역"
+                          : total(i) >= quota
+                            ? "마감"
+                            : total(i) + "/5"}
+                      </small>
+                    )}
                   </button>
                 ))}
               </div>
-              <label>
-                구역 너비
-                <input
-                  type="range"
-                  min="22"
-                  max="80"
-                  value={Math.round(d.w * 100)}
-                  onChange={(e) => {
-                    const w = Number(e.target.value) / 100;
-                    update({ w, x: clamp(d.x + (d.w - w) / 2, 1 - w) });
-                  }}
-                />
-              </label>
-              <label>
-                구역 높이
-                <input
-                  type="range"
-                  min="18"
-                  max="80"
-                  value={Math.round(d.h * 100)}
-                  onChange={(e) => {
-                    const h = Number(e.target.value) / 100;
-                    update({ h, y: clamp(d.y + (d.h - h) / 2, 1 - h) });
-                  }}
-                />
-              </label>
               <label>
                 누구를 위한 공간일까요?
                 <select
@@ -502,15 +543,13 @@ export default function Florist({
             )}
             <button
               className={s.primary}
-              disabled={busy || missing || (editing && !d.items.length)}
-              onClick={() => {
-                if (step === 3) {
-                  openKit();
-                  return;
-                }
-                toggle(false);
-                go(step + 1);
-              }}
+              disabled={
+                busy ||
+                missing ||
+                (editing && !d.items.length) ||
+                (step === 0 && unavailable(d.place))
+              }
+              onClick={proceed}
             >
               {
                 [
@@ -524,6 +563,11 @@ export default function Florist({
           </div>
         </aside>
       </section>
+      {step === 3 && shared && (
+        <div className={s.gallery}>
+          <ClassMap project={project} />
+        </div>
+      )}
     </main>
   );
 }
