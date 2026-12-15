@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     }
     const input = await sharp(crop).composite(layers).png().toBuffer();
     const form = new FormData();
-    form.set("model", "gpt-image-1");
+    form.set("model", "gpt-image-2");
     form.set("quality", "low");
     form.set("size", "1024x1024");
     form.set(
@@ -100,8 +100,19 @@ export async function POST(req: Request) {
       body: form,
       signal: AbortSignal.timeout(95000),
     });
-    const output = (await res.json()).data?.[0]?.b64_json;
-    if (!res.ok || !output) throw Error();
+    const body = await res.json();
+    if (!res.ok) {
+      const failure = body.error?.code;
+      const message = res.status === 401 ? "AI 인증에 실패했어요. 선생님께 알려 주세요."
+        : failure === "insufficient_quota" || failure === "billing_hard_limit_reached" ? "AI 사용 한도와 결제 설정을 확인해 주세요."
+        : res.status === 403 || failure === "model_not_found" ? "AI 이미지 모델 사용 권한을 확인해 주세요."
+        : res.status === 429 ? "AI 요청이 몰렸어요. 잠시 후 다시 시도하세요."
+        : "AI 서비스에서 시안을 만들지 못했어요. 응답 " + res.status;
+      for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 1) - 1);
+      return error(message, 503);
+    }
+    const output = body.data?.[0]?.b64_json;
+    if (!output) throw Error();
     const patch = await sharp(Buffer.from(output, "base64"))
       .resize(width, height, { fit: "fill" })
       .png()
