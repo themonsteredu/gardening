@@ -23,3 +23,40 @@
     transform: none;
   }
 }
+
+.intro {
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+  word-break: keep-all;
+}
+
+.intro:global(.hero-copy) h1 {
+  font-size: min(44px, 8.6cqw, 6.6vw);
+  line-height: 1.28;
+  letter-spacing: -0.045em;
+  margin-top: 14px;
+  word-break: keep-all;
+}
+
+.intro p:global(.hero-description) {
+  margin-top: 18px;
+  font-size: clamp(15px, 2.1vw, 17px);
+  line-height: 1.7;
+  word-break: keep-all;
+}
+
+.intro p:global(.hero-description) span {
+  display: block;
+  text-wrap: balance;
+}
+
+.intro :global(.hero-actions) {
+  margin-top: 24px;
+}
+
+@media (max-width: 820px) {
+  .intro:global(.hero-copy) h1 {
+    font-size: min(38px, 8.6cqw);
+  }
+}

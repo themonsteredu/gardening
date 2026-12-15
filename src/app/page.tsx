@@ -12,7 +12,7 @@ export default function HomePage() {
 
       <main>
         <section className="hero-section">
-          <div className="hero-copy">
+          <div className={`hero-copy ${styles.intro}`}>
             <p className="eyebrow">MOAKIT SCHOOL+　·　플로리스트</p>
             <h1>
               AI로 공간을 설계하고,
@@ -20,8 +20,8 @@ export default function HomePage() {
               <em>우리 학교에 자연을 더하다</em>
             </h1>
             <p className="hero-description">
-              학교 사진에서 꾸밀 공간을 고르고 나무와 꽃을 직접 놓아요.
-              내가 만든 정원을 작은 유리병에 담아 보세요.
+              <span>학교 사진에서 꾸밀 공간을 고르고 나무와 꽃을 직접 놓아요.</span>
+              <span>내가 만든 정원을 작은 유리병에 담아 보세요.</span>
             </p>
             <div className="hero-actions">
               <Link className="button button--primary button--large" href="/join">
