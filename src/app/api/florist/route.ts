@@ -223,7 +223,10 @@ export async function POST(req: Request) {
     let marks: Buffer = Buffer.alloc(raw.width * raw.height * 4);
     // A brush can make hundreds of dabs. Reuse decoded sprites by pixel size
     // and bound temporary memory independently of the number of dabs.
-    const sprites = new Map<string, Buffer>();
+    const sprites = new Map<
+      string,
+      { data: Buffer; info: { width: number; height: number } }
+    >();
     const batch: {
       input: Buffer;
       raw: typeof raw;
@@ -253,10 +256,11 @@ export async function POST(req: Request) {
             (ground ? 1 : scale),
         ),
       );
-      const spriteKey = item.kind + ":" + side;
+      const rotation = (item.rotation ?? 0) % 360;
+      const spriteKey = item.kind + ":" + side + ":" + rotation;
       let icon = sprites.get(spriteKey);
       if (!icon) {
-        icon = await sharp(
+        const square = await sharp(
           path.join(
             process.cwd(),
             "public",
@@ -266,27 +270,34 @@ export async function POST(req: Request) {
           .resize(side, side, { fit: "contain", background: "#00000000" })
           .ensureAlpha()
           .raw()
-          .toBuffer();
-        if (spriteBytes + icon.byteLength > memoryBudget) {
+          .toBuffer({ resolveWithObject: true });
+        // Fit before rotating, just like the editor's square CSS background.
+        icon = rotation
+          ? await sharp(square.data, { raw: square.info })
+              .rotate(rotation, { background: "#00000000" })
+              .raw()
+              .toBuffer({ resolveWithObject: true })
+          : square;
+        if (spriteBytes + icon.data.byteLength > memoryBudget) {
           sprites.clear();
           spriteBytes = 0;
         }
         sprites.set(spriteKey, icon);
-        spriteBytes += icon.byteLength;
+        spriteBytes += icon.data.byteLength;
       }
+      // Sharp rotates about the square's center. Move the result by the
+      // rotated offset to keep the plant base at the student's chosen point.
+      const radians = (rotation * Math.PI) / 180;
+      const offset = ground ? side * (groundAnchor(item.kind) - 0.5) : 0;
+      const cx = ground ? item.x * width : (px + item.x * width) * scale;
+      const cy = ground ? item.y * height : (py + item.y * height) * scale;
       batch.push({
-        input: icon,
-        raw: { width: side, height: side, channels: 4 },
-        left: Math.round(
-          (ground ? item.x * width : (px + item.x * width) * scale) - side / 2,
-        ),
-        top: Math.round(
-          ground
-            ? item.y * height - side * groundAnchor(item.kind)
-            : (py + item.y * height) * scale - side / 2,
-        ),
+        input: icon.data,
+        raw: { width: icon.info.width, height: icon.info.height, channels: 4 },
+        left: Math.round(cx + Math.sin(radians) * offset - icon.info.width / 2),
+        top: Math.round(cy - Math.cos(radians) * offset - icon.info.height / 2),
       });
-      batchBytes += icon.byteLength;
+      batchBytes += icon.data.byteLength;
       if (batch.length >= 192 || batchBytes >= memoryBudget) await flush();
     }
     await flush();
@@ -351,7 +362,7 @@ export async function POST(req: Request) {
       (tour
         ? "Preserve this exact ground-level school view, camera angle and distance. Respect each plant base and prop location, including on paved areas. Add subtle realistic contact shadows. Match the lighting and depth of the scene. Keep the existing bed border, paving, facade and windows intact. "
         : "Preserve this exact school photograph, camera angle and distance. ") +
-        "Work only inside the transparent mask. Blend the pasted plants and props into the scene at the student's chosen locations and relative sizes. Preserve buildings, paths, playgrounds and perspective. No people, text or extra structures. Theme " +
+        "Work only inside the transparent mask. Blend the pasted plants and props into the scene at the student's chosen locations, angles and relative sizes. Preserve buildings, paths, playgrounds and perspective. No people, text or extra structures. Theme " +
         moods[d.mood] +
         ". Materials: " +
         kinds.map((k) => palette[k][2]).join(", ") +

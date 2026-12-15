@@ -1,0 +1,526 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { groundAsset, tourNames } from "@/lib/campus-tour";
+import { elementCount, type Plan } from "@/lib/florist";
+import {
+  centerOfBed,
+  mapGarden,
+  normalizeAngle,
+  orbitCamera,
+  projectOrbit,
+  viewForBed,
+  type OrbitCamera,
+  type OrbitItem,
+} from "@/lib/garden-orbit";
+import { drawCampusFallback } from "@/lib/garden-orbit-fallback";
+import s from "./GardenOrbit.module.css";
+type Choice = { plan: Plan; name: string };
+type Renderer = ReturnType<
+  typeof import("@/lib/garden-webgl").createOrbitRenderer
+>;
+const letters = "ABCDEF";
+const limit = (n: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, n));
+function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [renderer, setRenderer] = useState<Renderer>();
+  const [warning, warn] = useState("");
+  const [loaded, setLoaded] = useState<OrbitItem[]>();
+  useEffect(() => {
+    const host = ref.current!;
+    let ended = false;
+    let engine: Renderer | undefined;
+    const mount = (
+      canvas: HTMLCanvasElement,
+      renderer: Renderer,
+      mode: string,
+    ) => {
+      if (ended) {
+        renderer.dispose();
+        return;
+      }
+      engine = renderer;
+      canvas.setAttribute("aria-label", "학교 건물과 정원 배치");
+      canvas.dataset.mode = mode;
+      host.replaceChildren(canvas);
+      setRenderer(renderer);
+    };
+    function fallback() {
+      if (ended) return;
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        warn("학교 모형을 열 수 없어요. 다른 브라우저에서 확인해 주세요.");
+        return;
+      }
+      let materials: OrbitItem[] = [],
+        images = new Map<number, HTMLImageElement>();
+      mount(
+        canvas,
+        {
+          draw(v) {
+            if (canvas.width !== v.width) canvas.width = v.width;
+            if (canvas.height !== v.height) canvas.height = v.height;
+            ctx.clearRect(0, 0, v.width, v.height);
+            drawCampusFallback(ctx, v, materials, images);
+          },
+          setGarden(data, map) {
+            materials = data;
+            images = map;
+          },
+          dispose() {
+            images.clear();
+          },
+        },
+        "canvas",
+      );
+    }
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2", {
+      alpha: true,
+      antialias: true,
+      powerPreference: "low-power",
+    });
+    const lost = () => {
+      if (!ended) {
+        engine?.dispose();
+        fallback();
+      }
+    };
+    if (!gl) fallback();
+    else {
+      canvas.addEventListener("webglcontextlost", lost);
+      import("@/lib/garden-webgl")
+        .then(({ createOrbitRenderer }) => {
+          if (!ended && !gl.isContextLost())
+            mount(canvas, createOrbitRenderer(canvas, gl), "webgl");
+        })
+        .catch(fallback);
+    }
+    return () => {
+      ended = true;
+      canvas.removeEventListener("webglcontextlost", lost);
+      engine?.dispose();
+      host.replaceChildren();
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    };
+  }, []);
+  useEffect(() => {
+    if (!renderer) return;
+    let cancelled = false;
+    const images = new Map<number, HTMLImageElement>();
+    const kinds = [...new Set(items.map((item) => item.kind))];
+    Promise.allSettled(
+      kinds.map(async (k) => {
+        const image = new Image();
+        image.src = groundAsset(k);
+        await image.decode();
+        images.set(k, image);
+      }),
+    ).then(() => {
+      if (cancelled) return;
+      renderer.setGarden(items, images);
+      setLoaded(items);
+      warn(
+        images.size !== kinds.length
+          ? "일부 재료 사진을 불러오지 못했어요."
+          : "",
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [renderer, items]);
+  useEffect(() => {
+    if (!renderer || !view.width || !view.height) return;
+    const id = requestAnimationFrame(() => renderer.draw(view));
+    return () => cancelAnimationFrame(id);
+  }, [renderer, view, loaded]);
+  return (
+    <>
+      <div
+        ref={ref}
+        className={s.surface}
+        data-objects={items.length}
+        data-loaded={loaded === items}
+      />
+      {(warning || !renderer || loaded !== items) && (
+        <span className={s.loading} role="status">
+          {warning || "학교 모형을 준비하고 있어요…"}
+        </span>
+      )}
+    </>
+  );
+}
+
+function Viewer({
+  choices,
+  initial,
+  close,
+}: {
+  choices: Choice[];
+  initial: number;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [dimensions, resize] = useState([0, 0]);
+  const [angle, rotate] = useState(initial < 0 ? 30 : viewForBed(initial) + 22);
+  const [pitch, tilt] = useState(
+    initial < 0 ? 40 : initial === 1 || initial > 3 ? 68 : 54,
+  );
+  const [zoom, scale] = useState(1);
+  const [markers, mark] = useState(true);
+  const [focus, focusOn] = useState(-1);
+  const [selected, select] = useState<Record<number, number>>({});
+  const drag = useRef<{
+    x: number;
+    y: number;
+    angle: number;
+    pitch: number;
+    id: number;
+  } | null>(null);
+  const groups = useMemo(
+    () =>
+      tourNames.map((_, i) =>
+        choices.filter((c) => c.plan.place === i && c.plan.items.length),
+      ),
+    [choices],
+  );
+  const plans = useMemo(
+    () => groups.map((g, i) => g[selected[i] ?? 0]),
+    [groups, selected],
+  );
+  const items = useMemo(
+    () => plans.flatMap((c) => (c ? mapGarden(c.plan) : [])),
+    [plans],
+  );
+  const [w, h] = dimensions;
+  const view = useMemo(
+    () => orbitCamera(w, h, angle, pitch, zoom, focus),
+    [w, h, angle, pitch, zoom, focus],
+  );
+  useEffect(() => {
+    const node = dialog.current!,
+      area = stage.current!;
+    node.showModal();
+    const original = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const measure = () => {
+      const ratio = Math.min(devicePixelRatio || 1, 1.75);
+      resize([
+        Math.round(area.clientWidth * ratio),
+        Math.round(area.clientHeight * ratio),
+      ]);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    return () => {
+      observer.disconnect();
+      document.body.style.overflow = original;
+      node.close();
+    };
+  }, []);
+  function inspect(i: number) {
+    focusOn(i);
+    scale(1);
+    rotate(i < 0 ? 30 : viewForBed(i));
+    tilt(i < 0 ? 40 : i === 1 || i > 3 ? 80 : 67);
+  }
+  function turn(deg: number) {
+    rotate((a) => normalizeAngle(a + deg));
+  }
+  return (
+    <dialog
+      className={s.dialog}
+      ref={dialog}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      aria-label="학교 360° 전경"
+    >
+      <div className={s.head}>
+        <strong>
+          봉선중학교 <span>360° 전경</span>
+        </strong>
+        <button type="button" onClick={close} autoFocus>
+          닫기　×
+        </button>
+      </div>
+      <div className={s.layout}>
+        <div className={s.scene}>
+          <div
+            className={s.stage}
+            ref={stage}
+            tabIndex={0}
+            role="group"
+            aria-label="학교 회전. 좌우로 끌거나 방향키를 누르세요."
+            data-angle={Math.round(view.angle)}
+            data-focus={focus}
+            onKeyDown={(e) => {
+              if (
+                !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(
+                  e.key,
+                )
+              )
+                return;
+              e.preventDefault();
+              if (e.key === "ArrowLeft" || e.key === "ArrowRight")
+                turn(e.key === "ArrowLeft" ? -10 : 10);
+              else tilt(limit(pitch + (e.key === "ArrowUp" ? 5 : -5), 20, 85));
+            }}
+            onPointerDown={(e) => {
+              if (
+                !e.isPrimary ||
+                e.button > 0 ||
+                (e.target as HTMLElement).closest("button")
+              )
+                return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              drag.current = {
+                x: e.clientX,
+                y: e.clientY,
+                angle,
+                pitch,
+                id: e.pointerId,
+              };
+            }}
+            onPointerMove={(e) => {
+              const g = drag.current;
+              if (
+                !g ||
+                e.pointerId !== g.id ||
+                !e.currentTarget.hasPointerCapture(e.pointerId)
+              )
+                return;
+              rotate(
+                normalizeAngle(
+                  g.angle +
+                    ((e.clientX - g.x) * 360) / e.currentTarget.clientWidth,
+                ),
+              );
+              tilt(
+                limit(
+                  g.pitch +
+                    ((e.clientY - g.y) * 90) / e.currentTarget.clientHeight,
+                  20,
+                  85,
+                ),
+              );
+            }}
+            onLostPointerCapture={(e) => {
+              if (drag.current?.id === e.pointerId) drag.current = null;
+            }}
+          >
+            <Surface view={view} items={items} />
+            {markers &&
+              focus === -1 &&
+              w > 0 &&
+              h > 0 &&
+              tourNames.map((name, i) => {
+                const p = centerOfBed(i);
+                const pt = projectOrbit(view, p.x, 2, p.z);
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    aria-label={letters[i] + " " + name + " 확대"}
+                    className={s.pin}
+                    data-current={i === initial}
+                    data-planted={!!plans[i]}
+                    style={{
+                      left: (100 * pt.x) / w + "%",
+                      top: (100 * pt.y) / h + "%",
+                    }}
+                    onClick={() => inspect(i)}
+                  >
+                    {letters[i]}
+                  </button>
+                );
+              })}
+            <div className={s.tag}>
+              {focus < 0
+                ? "학교 전체"
+                : letters[focus] + "　" + tourNames[focus]}
+              　·　{Math.round(view.angle) % 360}°
+            </div>
+            <div className={s.zoom}>
+              {focus < 0 && (
+                <button
+                  type="button"
+                  className={s.markers}
+                  onClick={() => mark(!markers)}
+                >
+                  {markers ? "표시 숨기기" : "A~F 표시"}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="축소"
+                onClick={() => scale(limit(zoom / 1.23, 0.65, 3))}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                aria-label="확대"
+                onClick={() => scale(limit(zoom * 1.23, 0.65, 3))}
+              >
+                ＋
+              </button>
+            </div>
+          </div>
+          <div className={s.bar}>
+            <button
+              type="button"
+              onClick={() => turn(-30)}
+              aria-label="왼쪽으로 30도 회전"
+            >
+              ↶
+            </button>
+            <input
+              aria-label="학교 회전 각도"
+              type="range"
+              min={0}
+              max={360}
+              value={Math.round(angle)}
+              onChange={(e) => rotate(+e.target.value)}
+            />
+            <button
+              type="button"
+              onClick={() => turn(30)}
+              aria-label="오른쪽으로 30도 회전"
+            >
+              ↷
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                rotate(0);
+                tilt(focus < 0 ? 39 : 80);
+                scale(1);
+              }}
+            >
+              앞
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                rotate(180);
+                tilt(focus < 0 ? 47 : 80);
+                scale(1);
+              }}
+            >
+              뒤
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                tilt(84);
+                scale(1);
+              }}
+            >
+              위
+            </button>
+          </div>
+        </div>
+        <div className={s.side}>
+          <p>
+            좌우로 끌어 학교를 돌리고, 위아래로 끌어 높이를 바꿔요. A~F를 누르면
+            확대돼요.
+          </p>
+          <button
+            className={s.all}
+            type="button"
+            aria-pressed={focus === -1}
+            onClick={() => inspect(-1)}
+          >
+            학교 전체 보기
+          </button>
+          <div className={s.beds}>
+            {tourNames.map((name, i) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={focus === i}
+                onClick={() => inspect(i)}
+              >
+                <b>{letters[i]}</b>
+                <span>{name}</span>
+                {plans[i] && (
+                  <small>{elementCount(plans[i].plan.items)}개</small>
+                )}
+              </button>
+            ))}
+          </div>
+          {focus >= 0 && groups[focus].length > 1 && (
+            <div className={s.versions}>
+              <p>같은 곳의 다른 설계</p>
+              {groups[focus].map((c, j) => (
+                <button
+                  key={j}
+                  type="button"
+                  aria-pressed={plans[focus] === c}
+                  onClick={() => select({ ...selected, [focus]: j })}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          )}
+          <p className={s.note}>
+            학교 사진과 배치도를 참고한 수업용 모형이에요. 구역마다 설계
+            하나씩을 보여 주며, 위치와 크기는 실제와 다를 수 있어요.
+          </p>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+export function GardenOrbit({
+  options,
+  initial = -1,
+}: {
+  options: () => Choice[];
+  initial?: number;
+}) {
+  const [snapshot, open] = useState<Choice[]>();
+  return (
+    <>
+      <button
+        type="button"
+        className={s.launch}
+        aria-haspopup="dialog"
+        onClick={() => open(options())}
+      >
+        <svg
+          width="23"
+          height="20"
+          viewBox="0 0 26 22"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M8 15C4 14 1 12.6 1 10c0-3 5-5 12-5s12 2.2 12 5c0 2.7-4.1 5-11 5H9m4-4-4 4 4 4" />
+        </svg>{" "}
+        학교 360° 보기
+      </button>
+      {snapshot &&
+        createPortal(
+          <Viewer
+            initial={initial}
+            choices={snapshot}
+            close={() => open(undefined)}
+          />,
+          document.body,
+        )}
+    </>
+  );
+}

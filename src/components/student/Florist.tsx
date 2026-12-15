@@ -1,5 +1,8 @@
 "use client";
 import Link from "next/link";
+import { GardenOrbit } from "@/components/GardenOrbit";
+import { GardenColors } from "./GardenColors";
+import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
 import { CampusWalk, PlantedItems } from "@/components/CampusWalk";
 import {
   sceneUrl,
@@ -115,6 +118,7 @@ export default function Florist({
       ? 0
       : Number(sessionStorage.getItem(key + ":count") || 0),
   );
+  const [aiCode, typeCode] = useState("");
   const [category, categoryTo] = useState(tour ? 0 : 1);
   const [width, setWidth] = useState(0.14);
   const [erase, eraser] = useState(false);
@@ -137,6 +141,42 @@ export default function Florist({
   }
   const [ratio, resize] = useState(1.6);
   const chosen = d.items[active];
+  // A rotated plant can be partly outside the frame or hidden by a taller one.
+  const recoverable = editingOptions();
+  function editingOptions() {
+    if (step !== 1 || !d.items.some((t) => !isGravel(t.kind))) return null;
+    let nth = 0;
+    return (
+      <select
+        aria-label="배치한 재료 선택"
+        className={s.itemSelect}
+        value={active}
+        onChange={(e) => {
+          const i = Number(e.target.value),
+            t = d.items[i];
+          if (!t) return;
+          select(i);
+          pick(t.kind);
+          categoryTo(
+            sections.findIndex((c) => c.kinds.some((k) => k === t.kind)),
+          );
+          eraser(false);
+          note("");
+        }}
+      >
+        <option value={-1} disabled>
+          놓은 재료 선택
+        </option>
+        {d.items.map((t, i) =>
+          isGravel(t.kind) ? null : (
+            <option value={i} key={i}>
+              {++nth}. {palette[t.kind][0]}
+            </option>
+          ),
+        )}
+      </select>
+    );
+  }
   function update(p: Partial<Plan>) {
     const value = { ...d, ...p };
     if (!value.items.every((t) => allowed(value.place, t))) {
@@ -160,6 +200,28 @@ export default function Florist({
     } catch {
       note("기기 저장 공간이 부족해요. 화면을 닫기 전에 설계도를 인쇄하세요.");
     }
+  }
+  function adjust(patch: Partial<GardenItem>) {
+    if (!chosen) return;
+    update({
+      items: d.items.map((v, i) => (i === active ? { ...v, ...patch } : v)),
+    });
+  }
+  function orbitOptions() {
+    const choices = [{ name: "내 설계", plan: d }];
+    if (shared) {
+      for (const seat of room.seats)
+        if (seat.plan && !seat.mine)
+          choices.push({ name: seat.nickname, plan: seat.plan });
+    } else {
+      for (const i of tourNames.keys()) {
+        if (i === d.place) continue;
+        const plan = restore(key + ":bed:" + i);
+        if (plan.place === i && plan.items.length)
+          choices.push({ name: "내 설계", plan });
+      }
+    }
+    return choices;
   }
   function point(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
@@ -378,10 +440,40 @@ export default function Florist({
     wait(true);
     note("");
     try {
+      let code = project.classCode,
+        requestSession = session;
+      if (!canAI) {
+        if (!tour || !isClassCodeValid(aiCode)) {
+          note("선생님이 만든 봉선중학교 수업 코드를 입력해 주세요.");
+          return;
+        }
+        const lookup = await fetch(
+          "/api/school-classes/" + encodeURIComponent(aiCode),
+          { cache: "no-store" },
+        );
+        if (!lookup.ok) {
+          note("수업을 찾지 못했어요. 코드를 확인해 주세요.");
+          return;
+        }
+        const { project: room } = await lookup.json();
+        if (
+          room?.campusTour !== "bongsun-v1" ||
+          !room.sharedClass ||
+          room.status !== "open" ||
+          room.classCode !== aiCode
+        ) {
+          note("진행 중인 봉선중학교 여섯 정원 수업 코드를 사용해 주세요.");
+          return;
+        }
+        code = room.classCode;
+        const idKey = key + ":preview:" + code;
+        requestSession = sessionStorage.getItem(idKey) || crypto.randomUUID();
+        sessionStorage.setItem(idKey, requestSession);
+      }
       const response = await fetch("/api/florist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: project.classCode, session, plan: d }),
+        body: JSON.stringify({ code, session: requestSession, plan: d }),
       });
       if (!response.ok) {
         note((await response.json()).error);
@@ -464,30 +556,33 @@ export default function Florist({
           {tour && !shared ? "봉선중학교 · 개인 연습" : project.schoolName} ·{" "}
           {nickname}
         </span>
-        <button onClick={legacy} disabled={busy}>
+        {tour && (
+          <GardenOrbit
+            options={orbitOptions}
+            initial={step === 0 ? explore : d.place}
+          />
+        )}
+        <button className={s.legacy} onClick={legacy} disabled={busy}>
           기존 3D 수업
         </button>
       </div>
       <div className={s.steps}>
-        {[
-          "공간 선택",
-          "정원 꾸미기",
-          canAI ? "AI 시안" : "설계 확인",
-          "테라리움",
-        ].map((v, i) => (
-          <span key={v} data-on={step === i}>
-            <small>0{i + 1}　</small>
-            {v}
-          </span>
-        ))}
+        {["공간 선택", "정원 꾸미기", "AI 색 분석·시안", "테라리움"].map(
+          (v, i) => (
+            <span key={v} data-on={step === i}>
+              <small>0{i + 1}　</small>
+              {v}
+            </span>
+          ),
+        )}
       </div>
       <h1>
         {tour && step === 0
           ? "우리 학교 어디에 자연을 더할까요?"
           : tour && editing
             ? letters[d.place] + "　" + tourNames[d.place] + " 꾸미기"
-            : step === 2 && !canAI
-              ? "내 정원을 살펴봐요"
+            : step === 2 && !result
+              ? "AI로 내 정원의 색을 찾아요"
               : titles[step]}
       </h1>
       {tour && step === 0 ? (
@@ -506,8 +601,8 @@ export default function Florist({
               aim
             ) : (
               <p className={s.guide}>
-                지도나 사진에서 A~F를 골라 보세요. 학교 앞과 옆, 뒤뜰의 화단으로
-                이동해요.
+                A~F를 골라 정원을 꾸며요. AI가 재료의 색을 분석하고, 수업 코드가
+                있으면 완성 모습도 그려 줘요.
               </p>
             )}
             {room.error && <p role="alert">{room.error}</p>}
@@ -580,7 +675,9 @@ export default function Florist({
                   {tourNames[d.place]}　·　
                   {result && !compare && step >= 2
                     ? "AI 정원 시안"
-                    : "AI 예상 공간"}
+                    : step >= 2
+                      ? "내 배치"
+                      : "AI 예상 공간"}
                 </div>
               )}
               {editing && tour && guides && (
@@ -681,6 +778,10 @@ export default function Florist({
                         data-selected={editing && i === active}
                         style={{
                           zIndex: isGravel(item.kind) ? 0 : 1,
+                          transform:
+                            "translate(-50%, -50%) rotate(" +
+                            (item.rotation ?? 0) +
+                            "deg)",
                           left: pct(item.x),
                           top: pct(item.y),
                           width: pct(item.size),
@@ -707,10 +808,61 @@ export default function Florist({
                   </button>
                 ))}
             </div>
-            <p>
-              {tour ? "봉선중학교" : project.schoolName}
-              　/　{zones[d.place].name}　·　{moods[d.mood]}
-            </p>
+            {editing && chosen && !isGravel(chosen.kind) && (
+              <div
+                className={s.adjust}
+                role="group"
+                aria-label="선택한 재료 조절"
+              >
+                {recoverable}
+                <label>
+                  크기 <output>{Math.round(chosen.size * 100)}</output>
+                  <input
+                    aria-label={palette[chosen.kind][0] + " 크기"}
+                    type="range"
+                    min="10"
+                    max="60"
+                    value={Math.round(chosen.size * 100)}
+                    onChange={(e) =>
+                      adjust({ size: Number(e.target.value) / 100 })
+                    }
+                  />
+                </label>
+                <label>
+                  회전 <output>{chosen.rotation ?? 0}°</output>
+                  <input
+                    aria-label={palette[chosen.kind][0] + " 회전"}
+                    type="range"
+                    min="0"
+                    max="360"
+                    step="1"
+                    value={chosen.rotation ?? 0}
+                    aria-valuetext={(chosen.rotation ?? 0) + "도"}
+                    onChange={(e) =>
+                      adjust({ rotation: Number(e.target.value) })
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    adjust({
+                      rotation: 0,
+                      size: tour ? defaultSize(chosen.kind) : chosen.size,
+                    })
+                  }
+                >
+                  {tour ? "원래대로" : "회전 초기화"}
+                </button>
+              </div>
+            )}
+            {step === 2 && <GardenColors plan={d} tour={tour} />}
+            {!editing && step !== 2 && (
+              <p>
+                {tour ? "봉선중학교" : project.schoolName}
+                　/　{zones[d.place].name}　·　{moods[d.mood]}
+              </p>
+            )}
             {missing && (
               <p role="alert">
                 사진을 불러오지 못했어요. 선생님께 사진 등록을 요청하세요.
@@ -727,13 +879,16 @@ export default function Florist({
             )}
             {editing && (
               <div className={s.placeHint}>
+                {!chosen && recoverable}
                 <p>
                   {painting
                     ? erase
                       ? "지울 자갈길을 누르면 한 번에 그린 길이 지워져요."
                       : "손가락으로 바닥을 쓸어 자갈길을 그려 보세요."
                     : tour
-                      ? "흙과 보도 위를 눌러 놓고, 재료를 끌어서 옮기세요."
+                      ? chosen
+                        ? "밑동을 기준으로 돌아가요. 끌어서 자리를 옮겨 보세요."
+                        : "흙과 보도를 눌러 놓고, 재료를 눌러 크기와 회전을 조절해요."
                       : "점선 안쪽을 눌러 재료를 놓고 끌어서 옮기세요."}
                 </p>
                 {tour && (
@@ -846,26 +1001,6 @@ export default function Florist({
                     </button>
                   </div>
                 )}
-                {chosen && (
-                  <label>
-                    {palette[chosen.kind][0]} 크기
-                    <input
-                      type="range"
-                      min="10"
-                      max="60"
-                      value={chosen.size * 100}
-                      onChange={(e) =>
-                        update({
-                          items: d.items.map((v, i) =>
-                            i === active
-                              ? { ...v, size: Number(e.target.value) / 100 }
-                              : v,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                )}
                 <div className={s.editActions}>
                   {!painting && (
                     <button
@@ -893,6 +1028,15 @@ export default function Florist({
                     마지막 배치 취소
                   </button>
                 </div>
+                <div className={s.aiHint}>
+                  <strong>다음 단계 · AI 색 분석</strong>
+                  <p>
+                    내가 놓은 재료에서 대표 색을 찾아요.{" "}
+                    {canAI
+                      ? "AI가 정원을 사진처럼 그려 줄 수도 있어요."
+                      : "수업 코드로 AI 시안도 만들 수 있어요."}
+                  </p>
+                </div>
               </>
             )}
             {step === 2 && (
@@ -900,45 +1044,92 @@ export default function Florist({
                 <strong>
                   {result
                     ? compare
-                      ? "내가 직접 놓은 재료"
-                      : "AI 완성 예상도"
-                    : "내가 직접 놓은 재료"}
+                      ? "내 배치"
+                      : "AI가 그린 정원"
+                    : "AI로 완성 모습 그리기"}
                 </strong>
-                <p>
+                <p className={s.materials}>
                   {Array.from(
                     new Set(d.items.map((i) => palette[i.kind][0])),
                   ).join(" · ")}
                 </p>
-                <p>
-                  나무의 위치가 맞나요? 길을 가린 곳은 없나요?{" "}
-                  {canAI
-                    ? "AI가 다르게 그렸다면 배치를 고쳐 보세요."
-                    : "다른 위치도 시험해 보세요."}
-                </p>
-                {canAI ? (
-                  <>
+                {canAI || tour ? (
+                  <form
+                    className={s.generate}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!busy && count < 2) void renderAI();
+                    }}
+                  >
+                    {!canAI && (
+                      <label>
+                        봉선중학교 수업 코드
+                        <input
+                          type="text"
+                          placeholder="수업 코드 입력"
+                          autoCapitalize="characters"
+                          maxLength={10}
+                          value={aiCode}
+                          disabled={busy}
+                          onChange={(e) => {
+                            typeCode(normalizeClassCode(e.target.value));
+                            note("");
+                          }}
+                        />
+                      </label>
+                    )}
                     <p>
-                      {tour
-                        ? "선택한 AI 예상 공간과 재료 배치가 이미지 생성 서비스로 전송돼요."
-                        : "선택 구역과 주변 풍경, 재료 배치가 이미지 생성 서비스로 전송돼요. 사람이 없는 사진을 사용하세요."}
+                      {!canAI
+                        ? "개인 연습에서도 코드가 있으면 지금 배치로 시안을 만들 수 있어요. 수업의 AI 횟수가 차감돼요."
+                        : "AI가 내 배치를 참고해 빛과 그림자가 어울리도록 그려요."}
                     </p>
-                    <button disabled={busy || count >= 2} onClick={renderAI}>
+                    <button
+                      className={s.generateBtn}
+                      type="submit"
+                      disabled={busy || count >= 2}
+                    >
                       {busy
-                        ? "AI가 정원을 그리는 중…"
-                        : "AI 시안 만들기 (" + count + "/2)"}
+                        ? "AI가 정원을 그리고 있어요…"
+                        : count >= 2
+                          ? "생성 횟수를 모두 썼어요"
+                          : "AI 시안 만들기 · " + (2 - count) + "회 남음"}
                     </button>
-                  </>
+                    <p className={s.micro}>
+                      {tour
+                        ? "공간과 재료 배치가 이미지 생성 서비스로 전송돼요."
+                        : "선택한 구역과 주변 사진, 배치가 이미지 생성 서비스로 전송돼요. 사람이 없는 사진을 사용하세요."}
+                    </p>
+                  </form>
                 ) : (
-                  <p>
-                    개인 연습에서는 내 설계로 진행해요. AI 정원 시안 생성은
-                    선생님이 개설한 수업에서 사용할 수 있어요.
-                  </p>
+                  <p>사진을 등록한 수업에서 이미지 생성도 할 수 있어요.</p>
                 )}
                 {result && (
-                  <button onClick={() => toggle(!compare)}>
-                    {compare ? "AI 시안 보기" : "내 배치 보기"}
-                  </button>
+                  <div
+                    className={s.compare}
+                    role="group"
+                    aria-label="배치와 AI 시안 비교"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={compare}
+                      onClick={() => toggle(true)}
+                    >
+                      내 배치
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!compare}
+                      onClick={() => toggle(false)}
+                    >
+                      AI 시안
+                    </button>
+                  </div>
                 )}
+                <p className={s.prompt}>
+                  {result
+                    ? "내 배치와 비교해 볼까요? 나무 위치와 길의 너비를 살펴보세요."
+                    : "대표 색을 3색에서 5색으로 바꿔 보세요. 어떤 색을 유리병에 담고 싶나요?"}
+                </p>
               </>
             )}
             {step === 3 && (
@@ -983,7 +1174,7 @@ export default function Florist({
                 {
                   [
                     "이 구역 꾸미기",
-                    canAI ? "AI 시안으로" : "내 설계 보기",
+                    canAI ? "AI 분석·시안으로" : "AI로 색 분석하기",
                     "유리병에 담기",
                     "색모래 쌓기",
                   ][step]
@@ -992,11 +1183,6 @@ export default function Florist({
             </div>
           </aside>
         </section>
-      )}
-      {!canAI && step === 2 && (
-        <p className={s.sourceInfo}>
-          수업 코드로 입장하면 내가 놓은 재료를 반영해 AI가 새 시안을 만들어요.
-        </p>
       )}
       {step === 3 && shared && (
         <div className={s.gallery}>

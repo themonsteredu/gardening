@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, type ReactNode } from "react";
+import { GardenOrbit } from "./GardenOrbit";
 import { CampusLocator } from "./CampusLocator";
 import {
   itemScale,
@@ -65,6 +66,8 @@ export function PlantedItems({
               backgroundImage:
                 "url(" + (grounded ? groundAsset : asset)(item.kind) + ")",
               "--base": pct(yAnchor),
+              transformOrigin: "50% " + pct(yAnchor),
+              transform: "rotate(" + (item.rotation ?? 0) + "deg)",
             } as React.CSSProperties
           }
         />
@@ -278,6 +281,7 @@ export function TeacherWalk() {
   const [place, pick] = useState(-1);
   return (
     <div className={s.teacher}>
+      <GardenOrbit options={() => []} initial={place} />
       <CampusWalk compact place={place} onPick={pick} hideHints />
       <p>
         학교 전경과 위성사진을 바탕으로 AI가 여섯 곳의 모습을 상상했어요. 화단과
@@ -305,6 +309,24 @@ export function TourGallery({
         우리 반 정원 · {seats.filter((v) => v.plan).length}명 완성 /{" "}
         {seats.length}명 참여
       </h3>
+      <GardenOrbit
+        initial={place}
+        options={() =>
+          seats
+            .flatMap((v) =>
+              v.plan
+                ? [
+                    {
+                      name: v.nickname,
+                      plan: v.plan,
+                      priority: v.seat === selected[v.zone] ? 1 : 0,
+                    },
+                  ]
+                : [],
+            )
+            .sort((a, b) => b.priority - a.priority)
+        }
+      />
       {error && <p role="alert">{error}</p>}
       <CampusWalk
         compact

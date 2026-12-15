@@ -158,7 +158,15 @@ it("saves more than 24 materials on the pavement and rejects wall placements in 
       y: 0,
       w: 1,
       h: 1,
-      items: [...items, { ...items[0], kind: 18, stroke: 1 }],
+      items: [
+        ...items,
+        { ...items[0], kind: 18, stroke: 1 },
+        ...[0, 37.5, 360].map((rotation) => ({
+          ...items[1],
+          kind: 8,
+          rotation,
+        })),
+      ],
     };
     await gardenRoom(req({ ...student, plan }));
     await expect(

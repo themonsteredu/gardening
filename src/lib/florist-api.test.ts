@@ -345,3 +345,99 @@ it("renders long gravel strokes with all dabs under plants and limits actual req
     vi.unstubAllEnvs();
   }
 });
+
+it("rotates trees clockwise around their bases in both the edit mask and final composite", async () => {
+  const project = {
+    status: "open",
+    campusTour: "bongsun-v1",
+    sharedClass: true,
+    zones: tourZones,
+  };
+  const read = vi
+    .spyOn(classes, "readSchoolClass")
+    .mockImplementation(async () => Response.json({ project }));
+  vi.stubEnv("OPENAI_API_KEY", "test-fixture");
+  const red = await sharp({
+    create: { width: 48, height: 48, channels: 3, background: "red" },
+  })
+    .png()
+    .toBuffer();
+  const {
+    data: before,
+    info: { width, height },
+  } = await sharp("public" + sceneUrl(5))
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const projectPlan = (rotation: number) =>
+    POST(
+      new Request("http://localhost/api/florist", {
+        method: "POST",
+        body: JSON.stringify({
+          code: "ROTATE",
+          session: crypto.randomUUID(),
+          plan: {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            place: 5,
+            mood: 0,
+            items: [
+              { kind: 0, x: 0.28, y: 0.87, size: 0.4, rotation },
+              { kind: 0, x: 0.69, y: 0.87, size: 0.4, rotation: 315 },
+            ],
+          },
+        }),
+      }),
+    );
+  const fake = vi.fn<(url: string, options: RequestInit) => Promise<Response>>(
+    async () => Response.json({ data: [{ b64_json: red.toString("base64") }] }),
+  );
+  vi.stubGlobal("fetch", fake);
+  try {
+    for (const angle of [-0.01, 360.01])
+      expect((await projectPlan(angle)).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
+    const response = await projectPlan(90);
+    expect(response.status).toBe(200);
+    expect(fake).toHaveBeenCalledOnce();
+    const form = fake.mock.calls[0][1].body as FormData;
+    const mask = await sharp(
+      Buffer.from(await (form.get("mask") as Blob).arrayBuffer()),
+    )
+      .extractChannel("alpha")
+      .raw()
+      .toBuffer();
+    const after = await sharp(Buffer.from(await response.arrayBuffer()))
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    const pixel = (x: number, y: number) => {
+      const i = (Math.floor(y) * width + Math.floor(x)) * 3;
+      const row = Math.floor(
+        ((Math.round((width - height) / 2) + y) * 1024) / width,
+      );
+      return {
+        alpha: mask[row * 1024 + Math.floor((x * 1024) / width)],
+        changed: !before.subarray(i, i + 3).equals(after.subarray(i, i + 3)),
+      };
+    };
+    const y = 0.87 * height;
+    const trunk = 0.2 * 0.4 * (0.45 + 0.45 * 0.87) * height;
+    // Verify both trunks at a fixed distance along the axis, plus empty
+    // space above each original upright position. Both trees use one asset.
+    for (const [x, dx, dy] of [
+      [0.28 * width, trunk, 0],
+      [0.69 * width, -trunk / Math.SQRT2, -trunk / Math.SQRT2],
+    ]) {
+      expect(pixel(x, y)).toEqual({ alpha: 0, changed: true });
+      expect(pixel(x + dx, y + dy)).toEqual({ alpha: 0, changed: true });
+      expect(pixel(x, y - trunk * 4)).toEqual({ alpha: 255, changed: false });
+    }
+  } finally {
+    read.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});

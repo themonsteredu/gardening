@@ -135,6 +135,7 @@ export const design = z
         x: unit,
         y: unit,
         size: z.number().min(0.1).max(0.6),
+        rotation: z.number().min(0).max(360).optional(),
         stroke: z.number().int().nonnegative().optional(),
       }),
     ),

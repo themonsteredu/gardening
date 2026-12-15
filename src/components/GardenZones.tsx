@@ -254,6 +254,7 @@ export function ClassMap({ project }: { project: SchoolProject }) {
                     top: pct(t.y),
                     width: pct(t.size),
                     height: pct(t.size),
+                    transform: "translate(-50%,-50%) rotate("+(t.rotation??0)+"deg)",
                     backgroundImage: "url(" + asset(t.kind) + ")",
                   }}
                 />
