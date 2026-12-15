@@ -1,6 +1,15 @@
 "use client";
 import { useState, useEffect } from "react";
-import { asset, clamp, quota, type Seat, type Zone } from "@/lib/florist";
+import {
+  asset,
+  clipZone,
+  outlineZone,
+  type Point,
+  clamp,
+  quota,
+  type Seat,
+  type Zone,
+} from "@/lib/florist";
 import type { SchoolProject } from "@/domain/models";
 import s from "./GardenZones.module.css";
 export const letters = "ABCDEF";
@@ -57,82 +66,145 @@ export function ZoneSetup({
   change: (zones: Zone[]) => void;
 }) {
   const [i, pick] = useState(0);
+  const [points, draw] = useState<Point[]>([]);
   const z = zones[i];
-  function patch(p: Partial<Zone>) {
-    change(zones.map((v, k) => (k === i ? { ...v, ...p } : v)));
+  const candidate = outlineZone(z.name.trim() || letters[i] + " 정원", points);
+  const count = zones.filter((v) => v.outline).length;
+  function patch(v: Zone) {
+    change(zones.map((a, k) => (k === i ? v : a)));
   }
   return (
     <div className={s.box}>
-      <h3>전경 한 장으로 꾸미는 여섯 정원</h3>
+      <h3>정원을 만들 수 있는 곳 · {count}/6</h3>
       <p>
-        아래에서 구역을 고른 뒤 사진을 눌러 옮기세요. 보이는 장소에 맞게 이름과
-        범위를 바꿀 수 있어요. 한 곳에 5명까지 참여합니다.
+        운동장과 건물을 피해 화단 가장자리를 한 방향으로 3~12번 찍으세요.
+        안쪽으로 꺾이는 화단은 나누어 지정하세요. 경계 밖은 원본으로 유지됩니다.
       </p>
-      <div
-        className={s.map}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          patch({
-            x: clamp((e.clientX - r.left) / r.width - z.w / 2, 1 - z.w),
-            y: clamp((e.clientY - r.top) / r.height - z.h / 2, 1 - z.h),
-          });
-        }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img alt="수업 전경" src={photo} />
-        {zones.map((v, k) => (
-          <span key={k} data-active={i === k} style={rect(v)}>
-            {letters[k]}
-          </span>
-        ))}
-      </div>
-      {zones.map((_, k) => (
+      {zones.map((v, k) => (
         <button
           type="button"
           key={k}
           aria-pressed={i === k}
-          onClick={() => pick(k)}
+          onClick={() => {
+            pick(k);
+            draw([]);
+          }}
         >
           {letters[k]}
+          {v.outline ? " ✓" : ""}
         </button>
       ))}
+      <div
+        className={s.map}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          if (points.length < 12)
+            draw([
+              ...points,
+              {
+                x: clamp((e.clientX - r.left) / r.width),
+                y: clamp((e.clientY - r.top) / r.height),
+              },
+            ]);
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img alt="수업 전경" src={photo} draggable={false} />
+        {zones.map((v, k) =>
+          v.outline && !(k === i && points.length) ? (
+            <span
+              key={k}
+              data-active={k === i}
+              style={{
+                ...rect(v),
+                clipPath: clipZone(v),
+                display: "grid",
+                placeItems: "center",
+                border: 0,
+              }}
+            >
+              {letters[k]}
+            </span>
+          ) : null,
+        )}
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            zIndex: 3,
+          }}
+        >
+          <polygon
+            points={points.map((p) => p.x * 100 + "," + p.y * 100).join(" ")}
+            fill={candidate ? "#00795880" : "#ffcd4455"}
+            stroke="#fff"
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
+          />
+          {points.map((p, k) => (
+            <circle
+              key={k}
+              cx={100 * p.x}
+              cy={100 * p.y}
+              r=".55"
+              fill="#ffd85c"
+              stroke="#183d32"
+              strokeWidth=".18"
+            />
+          ))}
+        </svg>
+      </div>
       <label>
-        구역 이름{" "}
+        {letters[i]} 구역 이름{" "}
         <input
           maxLength={30}
           value={z.name}
-          onChange={(e) => patch({ name: e.target.value })}
+          onChange={(e) => patch({ ...z, name: e.target.value })}
           onBlur={() => {
-            if (!z.name.trim()) patch({ name: letters[i] + " 정원" });
+            if (!z.name.trim()) patch({ ...z, name: letters[i] + " 정원" });
           }}
         />
       </label>
-      <label>
-        너비{" "}
-        <input
-          type="range"
-          min="10"
-          max="80"
-          value={Math.round(z.w * 100)}
-          onChange={(e) => {
-            const w = +e.target.value / 100;
-            patch({ w, x: Math.min(z.x, 1 - w) });
-          }}
-        />
-      </label>
-      <label>
-        높이{" "}
-        <input
-          type="range"
-          min="10"
-          max="80"
-          value={Math.round(z.h * 100)}
-          onChange={(e) => {
-            const h = +e.target.value / 100;
-            patch({ h, y: Math.min(z.y, 1 - h) });
-          }}
-        />
-      </label>
+      <button
+        type="button"
+        disabled={!points.length}
+        onClick={() => draw(points.slice(0, -1))}
+      >
+        한 점 취소
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          draw([]);
+          patch({ ...z, outline: undefined });
+        }}
+      >
+        다시 그리기
+      </button>
+      <button
+        type="button"
+        disabled={!candidate}
+        onClick={() => {
+          if (!candidate) return;
+          patch(candidate);
+          draw([]);
+          const next = zones.findIndex((a, k) => k !== i && !a.outline);
+          if (next >= 0) pick(next);
+        }}
+      >
+        {letters[i]} 구역 확정
+      </button>
+      <p aria-live="polite">
+        {points.length >= 3 && !candidate
+          ? "조금 더 넓게, 선이 교차하지 않도록 찍어 주세요."
+          : points.length
+            ? points.length + "개 점을 찍었어요. 확정하면 저장됩니다."
+            : "한 구역에 5명씩 참여해요. 여섯 구역을 확정하면 수업을 열 수 있어요."}
+      </p>
     </div>
   );
 }
@@ -164,7 +236,14 @@ export function ClassMap({ project }: { project: SchoolProject }) {
           const list = seats.filter((v) => v.zone === i && v.plan);
           const view = list.find((v) => v.seat === selected[i]) ?? list[0];
           return (
-            <span key={i} style={rect(z)}>
+            <span
+              key={i}
+              style={{
+                ...rect(z),
+                clipPath: z.outline ? clipZone(z) : undefined,
+                border: 0,
+              }}
+            >
               {view?.plan?.items.map((t, k) => (
                 <i
                   key={k}

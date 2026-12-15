@@ -1,4 +1,4 @@
-import {design,quota,type Seat} from "./florist";
+import {design,fits,quota,type Seat} from "./florist";
 import {z} from "zod";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { ZodError } from "zod";
@@ -158,6 +158,7 @@ export async function gardenRoom(request:Request){
  if(!bounds||project?.status!=="open")throw new HttpError(400,"구역 수업을 먼저 열어 주세요.");
  const mine=rows.find(r=>r.owner===owner);
  if(mine&&mine.zone!==zone)throw new HttpError(409,"이미 선택한 구역에서 이어서 꾸며 주세요.");
+ if(!bounds.outline || plan?.items.some(t=>!fits(bounds,t)))throw new HttpError(400,"정원 경계 안에 재료를 놓아 주세요.");
  if(plan && (!mine||!plan.items.length||plan.place!==zone||(["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])))throw new HttpError(400,"선택한 구역을 확인해 주세요.");
  if(mine&&!plan)return reply({saved:true});
  for(let seat=0;seat<quota;seat++){

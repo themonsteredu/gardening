@@ -12,7 +12,7 @@ import {
   quota,
   type Plan,
 } from "@/lib/florist";
-import { translateGarden } from "@/lib/florist";
+import { fits, clipZone, translateGarden } from "@/lib/florist";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
 import { getStudentMiniGardenDesignStorageKey } from "@/lib/project-store";
 import { writeBrowserStorage } from "@/lib/use-browser-storage";
@@ -62,10 +62,20 @@ export default function Florist({
     project.campusModel?.kind === "bongsun" ||
     project.classCode === "BONGSUN3D";
   const photo = source || "/assets/schools/bongsun/front-reference.jpg";
+  const zones =
+    project.zones ??
+    (source ? defaults.map((z) => ({ ...z, outline: undefined })) : defaults);
   const [d, set] = useState(() => {
     const saved = restore(key);
-    const { x, y, w, h } = (project.zones ?? defaults)[saved.place];
-    return { ...saved, x, y, w, h };
+    const { x, y, w, h } = zones[saved.place];
+    return {
+      ...saved,
+      x,
+      y,
+      w,
+      h,
+      items: saved.items.filter((t) => fits(zones[saved.place], t)),
+    };
   });
   const [step, go] = useState(0);
   const [active, select] = useState(-1);
@@ -85,6 +95,10 @@ export default function Florist({
   const chosen = d.items[active];
   function update(p: Partial<Plan>) {
     const value = { ...d, ...p };
+    if (!value.items.every((t) => fits(zones[value.place], t))) {
+      note("재료가 경계를 벗어나요. 안쪽으로 옮기거나 크기를 줄여 주세요.");
+      return;
+    }
     set(value);
     note("");
     toggle(false);
@@ -105,7 +119,7 @@ export default function Florist({
       y: clamp((e.clientY - r.top) / r.height),
     };
   }
-  const zones = project.zones ?? defaults;
+
   const shared = !!(project.zones && project.sharedClass);
   const [editKey] = useState(() =>
     shared && typeof window !== "undefined"
@@ -118,11 +132,13 @@ export default function Florist({
   const taken = mine?.zone ?? locked;
   const total = (i: number) => room.seats.filter((v) => v.zone === i).length;
   const unavailable = (i: number) =>
-    busy || (taken !== undefined ? taken !== i : total(i) >= quota);
+    busy ||
+    !zones[i].outline ||
+    (taken !== undefined ? taken !== i : total(i) >= quota);
   function choose(i: number) {
     if (unavailable(i)) return;
     const { x, y, w, h } = zones[i];
-    update({ place: i, x, y, w, h });
+    update({ place: i, x, y, w, h, items: i === d.place ? d.items : [] });
   }
   async function proceed() {
     if (step === 3) {
@@ -164,10 +180,17 @@ export default function Florist({
           note("재료는 24개까지 놓을 수 있어요.");
           return;
         }
+        const item = { ...p, kind, size: kind < 2 ? 0.38 : 0.23 };
+        while (!fits(zones[d.place], item) && item.size > 0.1)
+          item.size = Math.max(0.1, item.size - 0.03);
+        if (!fits(zones[d.place], item)) {
+          note("화단 안쪽을 눌러 주세요.");
+          return;
+        }
         drag.current = d.items.length;
         select(d.items.length);
         update({
-          items: [...d.items, { ...p, kind, size: kind < 2 ? 0.38 : 0.23 }],
+          items: [...d.items, item],
         });
         return;
       }
@@ -241,6 +264,10 @@ export default function Florist({
   ];
   const editing = step === 1;
 
+  const vw = Math.min(1, Math.max(0.14, d.w * 1.34)),
+    vh = Math.min(1, Math.max(0.22, d.h * 1.34));
+  const vx = clamp(d.x + (d.w - vw) / 2, 1 - vw),
+    vy = clamp(d.y + (d.h - vh) / 2, 1 - vh);
   const canAI = source && project.sharedClass;
   return (
     <main className={s.wrap}>
@@ -264,7 +291,7 @@ export default function Florist({
       <section className={s.grid}>
         <div>
           <div
-            style={{ aspectRatio: editing ? (ratio * d.w) / d.h : ratio }}
+            style={{ aspectRatio: editing ? (ratio * vw) / vh : ratio }}
             className={s.frame}
             data-edit={editing}
           >
@@ -282,10 +309,10 @@ export default function Florist({
               style={
                 editing
                   ? {
-                      width: pct(1 / d.w),
-                      height: pct(1 / d.h),
-                      left: pct(-d.x / d.w),
-                      top: pct(-d.y / d.h),
+                      width: pct(1 / vw),
+                      height: pct(1 / vh),
+                      left: pct(-vx / vw),
+                      top: pct(-vy / vh),
                     }
                   : {}
               }
@@ -294,12 +321,51 @@ export default function Florist({
               // eslint-disable-next-line @next/next/no-img-element
               <img className={s.ai} src={result} alt="AI가 그린 정원 예상도" />
             )}
+            {editing && (
+              <svg
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  pointerEvents: "none",
+                }}
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <path
+                  fillRule="evenodd"
+                  fill="#071e1db0"
+                  stroke="#fff"
+                  strokeWidth="2"
+                  strokeDasharray="6 4"
+                  vectorEffect="non-scaling-stroke"
+                  d={
+                    "M-1 -1H101V101H-1Z M" +
+                    zones[d.place].outline
+                      ?.map(
+                        (p) =>
+                          ((d.x - vx + p.x * d.w) * 100) / vw +
+                          " " +
+                          ((d.y - vy + p.y * d.h) * 100) / vh,
+                      )
+                      .join(" L") +
+                    "Z"
+                  }
+                />
+              </svg>
+            )}
             <div
               className={s.area}
               data-zone={false}
               style={
                 editing
-                  ? { inset: 0 }
+                  ? {
+                      left: pct((d.x - vx) / vw),
+                      top: pct((d.y - vy) / vh),
+                      width: pct(d.w / vw),
+                      height: pct(d.h / vh),
+                    }
                   : {
                       left: pct(d.x),
                       top: pct(d.y),
@@ -335,7 +401,7 @@ export default function Florist({
                   key={i}
                   type="button"
                   className={s.zone}
-                  style={rect(z)}
+                  style={{ ...rect(z), clipPath: clipZone(z) }}
                   aria-label={letters[i] + " " + z.name}
                   aria-pressed={d.place === i}
                   disabled={unavailable(i)}
@@ -358,15 +424,17 @@ export default function Florist({
           )}
           {step === 0 && (
             <p>
-              {shared
-                ? "정원은 구역마다 5명이에요. 꾸미기를 시작하면 담당 구역이 확정돼요."
-                : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
+              {!zones.some((z) => z.outline)
+                ? "구역이 지정되지 않은 이전 수업이에요. 선생님께 새 수업 코드를 요청하세요."
+                : shared
+                  ? "정원은 구역마다 5명이에요. 꾸미기를 시작하면 담당 구역이 확정돼요."
+                  : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
             </p>
           )}
           {editing && (
             <p>
-              재료를 고르고 사진을 톡 누르세요. 놓은 재료를 끌어서 옮길 수
-              있어요.
+              점선 안쪽을 눌러 재료를 놓고 끌어서 옮기세요. 어두운 부분은 그대로
+              남아요.
             </p>
           )}
         </div>

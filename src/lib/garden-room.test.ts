@@ -79,7 +79,7 @@ it("reserves 5 unique seats per garden under contention and keeps all 30 individ
               ...defaults[zone],
               place: zone,
               mood: 0,
-              items: [{ x: id / 30, y: 0.3, size: 0.2, kind: 0 }],
+              items: [{ x: 0.2 + id / 50, y: 0.3, size: 0.2, kind: 0 }],
             },
           }),
         );
@@ -89,10 +89,29 @@ it("reserves 5 unique seats per garden under contention and keeps all 30 individ
     expect(rows).toHaveLength(30);
     expect(rows.filter((r: { mine: boolean }) => r.mine)).toHaveLength(1);
     for (const row of rows)
-      expect(row.plan.items[0].x).toBe(Number(row.nickname.slice(2)) / 30);
+      expect(row.plan.items[0].x).toBe(
+        0.2 + Number(row.nickname.slice(2)) / 50,
+      );
     expect(await (await listSchoolWorks(code)).json()).toEqual({ entries: [] });
   } finally {
     await rm("work/school-classes/" + code, { recursive: true, force: true });
     vi.unstubAllEnvs();
   }
+});
+
+it("keeps whole plants inside slanted beds in either drawing direction", async () => {
+  const { outlineZone, fits } = await import("./florist");
+  const points = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 0, y: 1 },
+  ];
+  for (const ps of [points, [...points].reverse()]) {
+    const bed = outlineZone("화단", ps)!;
+    expect(fits(bed, { x: 0.4, y: 0.4, size: 0.1 })).toBe(true);
+    expect(fits(bed, { x: 0.4, y: 0.4, size: 0.3 })).toBe(false);
+  }
+  expect(
+    outlineZone("교차", [points[0], { x: 1, y: 1 }, points[1], points[2]]),
+  ).toBeUndefined();
 });

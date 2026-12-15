@@ -16,13 +16,67 @@ export const moods = [
   "함께 걷는 정원",
 ];
 export const places = [
-  "본관 왼쪽 · 계절 정원",
-  "본관 오른쪽 · 꽃길",
-  "체육관 옆 · 숲속 정원",
-  "운동장 왼쪽 · 쉼터",
-  "운동장 오른쪽 · 생태 정원",
-  "운동장 앞 · 산책 정원",
+  "계절 정원",
+  "꽃길",
+  "숲속 정원",
+  "쉼터",
+  "생태 정원",
+  "산책 정원",
 ];
+export type Point = { x: number; y: number };
+function cross(a: Point, b: Point, c: Point) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+function convex(ps: Point[]) {
+  const sign = Math.sign(cross(ps[0], ps[1], ps[2]));
+  return ps.every((a, i) =>
+    ps.every(
+      (p, j) =>
+        j === i ||
+        j === (i + 1) % ps.length ||
+        sign * cross(a, ps[(i + 1) % ps.length], p) > 1e-7,
+    ),
+  );
+}
+export function outlineZone(name: string, points: Point[]): Zone | undefined {
+  if (points.length < 3) return;
+  const xs = points.map((p) => p.x),
+    ys = points.map((p) => p.y);
+  const x = Math.min(...xs),
+    y = Math.min(...ys),
+    w = Math.max(...xs) - x,
+    h = Math.max(...ys) - y;
+  if (w < 0.03 || h < 0.03) return;
+  const outline = points.map((p) => ({ x: (p.x - x) / w, y: (p.y - y) / h }));
+  const center = outline.reduce(
+    (c, p) => ({
+      x: c.x + p.x / outline.length,
+      y: c.y + p.y / outline.length,
+    }),
+    { x: 0, y: 0 },
+  );
+  if (convex(outline) && fits({ outline }, { ...center, size: 0.1 }))
+    return { name, x, y, w, h, outline };
+}
+export function fits(z: Pick<Zone, "outline">, p: Point & { size: number }) {
+  const v = z.outline;
+  if (!v?.length) return false;
+  const sign = Math.sign(cross(v[0], v[1], v[2]));
+  return v.every((a, i) => {
+    const b = v[(i + 1) % v.length];
+    return (
+      sign * cross(a, b, p) + 1e-10 >=
+      (p.size / 2) * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))
+    );
+  });
+}
+export function clipZone(z: Zone) {
+  return z.outline
+    ? "polygon(" +
+        z.outline.map((p) => p.x * 100 + "% " + p.y * 100 + "%").join(",") +
+        ")"
+    : "inset(100%)";
+}
 const unit = z.number().min(0).max(1);
 export const design = z
   .object({
@@ -38,8 +92,8 @@ export const design = z
       .max(moods.length - 1),
     x: unit,
     y: unit,
-    w: z.number().min(0.1).max(0.8),
-    h: z.number().min(0.1).max(0.8),
+    w: z.number().min(0.03).max(1),
+    h: z.number().min(0.03).max(1),
     items: z
       .array(
         z.object({
@@ -123,23 +177,46 @@ export const zonesSchema = z
   .array(
     z
       .object({
+        outline: z
+          .array(z.object({ x: unit, y: unit }))
+          .min(3)
+          .max(12)
+          .refine((v) => v.length >= 3 && convex(v))
+          .optional(),
         name: z.string().trim().min(1).max(30),
         x: unit,
         y: unit,
-        w: z.number().min(0.1).max(0.8),
-        h: z.number().min(0.1).max(0.8),
+        w: z.number().min(0.03).max(1),
+        h: z.number().min(0.03).max(1),
       })
       .refine((v) => v.x + v.w <= 1.00001 && v.y + v.h <= 1.00001),
   )
   .length(6);
 export type Zone = z.infer<typeof zonesSchema>[number];
-export const defaults: Zone[] = places.map((name, i) => ({
-  name,
-  x: [0.34, 0.65, 0.03, 0.04, 0.72, 0.38][i],
-  y: [0.49, 0.6, 0.41, 0.77, 0.8, 0.76][i],
-  w: [0.29, 0.32, 0.26, 0.31, 0.26, 0.31][i],
-  h: [0.21, 0.18, 0.3, 0.21, 0.18, 0.22][i],
-}));
+// Visible foliage along the margins of the bundled 830 × 300 practice photo only.
+export const defaults: Zone[] = places.map((name, i) => {
+  const [x, y, w, h] = [
+    [43, 231, 55, 43],
+    [98, 233, 25, 31],
+    [193, 278, 27, 21],
+    [264, 286, 71, 14],
+    [729, 252, 65, 44],
+    [762, 182, 62, 49],
+  ][i];
+  return {
+    name,
+    x: x / 830,
+    y: y / 300,
+    w: w / 830,
+    h: h / 300,
+    outline: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ],
+  };
+});
 export type Seat = {
   zone: number;
   seat: number;

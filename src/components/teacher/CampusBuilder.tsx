@@ -50,7 +50,7 @@ async function prepareLogo(file: File) {
 
 export function CampusBuilder() {
   const [catalogue, setCatalogue] = useState<CampusModel[]>([BONGSUN_CAMPUS]);
-  const [zones,setZones]=useState(defaults);
+  const [marked,mark]=useState<{photo:string,zones:typeof defaults}>();
   const [draft, setDraft] = useState<CampusModel>(newModel);
   const [ready, setReady] = useState(false);
   const [storedId, setStoredId] = useState("");
@@ -77,6 +77,9 @@ export function CampusBuilder() {
   const previewRef = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const locked = draft.kind === "bongsun";
+  const zonePhoto=draft.frontPhoto||"";
+  const zones=marked?.photo===zonePhoto?marked.zones:defaults.map(z=>({...z,outline:undefined}));
+  const needsZones=Boolean(zonePhoto||locked)&&zones.some(z=>!z.outline);
   const busy = saving || opening;
   const homepage = officialLink(draft.sourceUrl);
 
@@ -245,7 +248,7 @@ export function CampusBuilder() {
 
   async function openClass(event: FormEvent) {
     event.preventDefault();
-    if (!ready || busy || processingPhoto || !className.trim() || classPending.current) return;
+    if (!ready || busy || processingPhoto || !className.trim() || needsZones || classPending.current) return;
     classPending.current = true;
     creationKey.current ??= crypto.randomUUID();
     setOpening(true);
@@ -361,11 +364,11 @@ export function CampusBuilder() {
             </section>
             {ready && <section className={styles.classCard} aria-label="반 수업 열기">
               <h2>이 학교로 수업 열기</h2>
-              {shared?.project.zones?<ClassMap project={shared.project}/>: !shared&&(draft.frontPhoto||locked)?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} change={setZones}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
+              {shared?.project.zones?<ClassMap project={shared.project}/>: !shared&&(draft.frontPhoto||locked)?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} key={zonePhoto} change={zones=>mark({photo:zonePhoto,zones})}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
               <form onSubmit={openClass}><label className={styles.field} htmlFor="campus-class">학년·반 또는 수업 이름</label>
                 <div className={styles.row}><input id="campus-class" disabled={busy} maxLength={50} value={className} placeholder="예) 1학년 2반"
                   onChange={event => { clearFeedback(); setClassName(event.target.value); }} required />
-                  <button className={styles.primary} type="submit" disabled={busy || processingPhoto || loadingLogo || !className.trim() || Boolean(shared)}>{opening ? "여는 중…" : "수업 열기"}</button>
+                  <button className={styles.primary} type="submit" disabled={busy || processingPhoto || loadingLogo || !className.trim() || needsZones || Boolean(shared)}>{opening ? "여는 중…" : "수업 열기"}</button>
                 </div>
               </form>
               {shared && <div className={styles.share}><h3>{shared.project.className} 학생 입장</h3><ClassJoinShare code={shared.project.classCode} />

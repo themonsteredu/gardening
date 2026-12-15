@@ -2,7 +2,7 @@ import sharp from "sharp";
 import path from "node:path";
 import { z } from "zod";
 import { readSchoolClass } from "@/lib/school-class-server";
-import { asset, design, moods, palette } from "@/lib/florist";
+import { fits, type Zone, asset, design, moods, palette } from "@/lib/florist";
 
 export const maxDuration = 120;
 const schema = z.object({
@@ -28,10 +28,12 @@ export async function POST(req: Request) {
   try {
     const { project } = await (await readSchoolClass(code)).json();
     const photo = project?.campusModel?.frontPhoto;
-    const zone = project?.zones?.[d.place];
+    const zone: Zone | undefined = project?.zones?.[d.place];
     if (
-      project?.zones &&
-      (!zone || (["x", "y", "w", "h"] as const).some((k) => zone[k] !== d[k]))
+      !zone?.outline ||
+      !d.items.every((t) => fits(zone, t)) ||
+      !zone ||
+      (["x", "y", "w", "h"] as const).some((k) => zone[k] !== d[k])
     )
       return error("선생님이 정한 구역을 확인해 주세요.", 400);
     if (project?.status !== "open" || !photo)
@@ -88,6 +90,33 @@ export async function POST(req: Request) {
       .toBuffer();
     const scale = 1024 / side;
     const context = await sharp(crop).resize(1024, 1024).png().toBuffer();
+    if (!width || !height) return error("사진이 너무 작아요.");
+    // Compute the same polygon in original photo pixels for both masking passes.
+    const vertices = zone.outline.map((p) => ({
+      x: (d.x + p.x * d.w) * W - left,
+      y: (d.y + p.y * d.h) * H - top,
+    }));
+    const edges = vertices.map((a, i) => {
+      const b = vertices[(i + 1) % vertices.length],
+        dx = b.x - a.x,
+        dy = b.y - a.y;
+      const norm = Math.hypot(dx, dy);
+      return (x: number, y: number) => ((y - a.y) * dx - (x - a.x) * dy) / norm;
+    });
+    const sign = Math.sign(edges[0](vertices[2].x, vertices[2].y));
+    const edge = Math.max(1, Math.min(width, height) * 0.09);
+    const alpha = Buffer.alloc(width * height);
+    const cutout = Buffer.alloc(width * height * 4, 255);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        let dist = edge;
+        for (const line of edges)
+          dist = Math.min(dist, sign * line(x + 0.5, y + 0.5) - 0.71);
+        const t = Math.max(0, dist / edge),
+          i = y * width + x;
+        alpha[i] = Math.round(255 * t * t * (3 - 2 * t));
+        cutout[i * 4 + 3] = t > 0 ? 255 : 0;
+      }
     const mask = await sharp({
       create: {
         width: side,
@@ -98,9 +127,8 @@ export async function POST(req: Request) {
     })
       .composite([
         {
-          input: {
-            create: { width, height, channels: 4, background: "#ffffffff" },
-          },
+          input: cutout,
+          raw: { width, height, channels: 4 },
           left: px,
           top: py,
           blend: "dest-out",
@@ -183,35 +211,27 @@ export async function POST(req: Request) {
     }
     const output = body.data?.[0]?.b64_json;
     if (!output) throw Error();
-    const edge = Math.max(1, Math.min(width, height) * 0.16);
-    const alpha = Buffer.alloc(width * height);
-    for (let y = 0; y < height; y++)
-      for (let x = 0; x < width; x++) {
-        const weight = Math.min(
-          1,
-          Math.min(x, y, width - 1 - x, height - 1 - y) / edge,
-        );
-        alpha[y * width + x] = Math.round(
-          255 * weight * weight * (3 - 2 * weight),
-        );
-      }
     const square = await sharp(Buffer.from(output, "base64"))
       .resize(side, side)
       .png()
       .toBuffer();
-    const patch = await sharp(square)
+    const rgb = await sharp(square)
       .extract({ left: px, top: py, width, height })
       .removeAlpha()
+      .toColourspace("srgb")
+      .raw()
+      .toBuffer();
+    const patch = await sharp(rgb, { raw: { width, height, channels: 3 } })
       .joinChannel(alpha, { raw: { width, height, channels: 1 } })
       .png()
       .toBuffer();
     const result = await sharp(original.data)
       .composite([{ input: patch, left, top }])
-      .jpeg({ quality: 88 })
+      .png()
       .toBuffer();
     return new Response(new Uint8Array(result), {
       headers: {
-        "Content-Type": "image/jpeg",
+        "Content-Type": "image/png",
         "Cache-Control": "private, no-store",
       },
     });

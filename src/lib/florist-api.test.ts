@@ -14,6 +14,21 @@ it("sends a decorated crop and pastes the generated image only inside the studen
     Response.json({
       project: {
         status: "open",
+        zones: [
+          {
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+            outline: [
+              { x: 0.55, y: 0 },
+              { x: 1, y: 0 },
+              { x: 1, y: 1 },
+              { x: 0, y: 1 },
+              { x: 0, y: 0.55 },
+            ],
+          },
+        ],
         campusModel: { frontPhoto: "data:image/png;base64," + photo },
       },
     }),
@@ -52,7 +67,16 @@ it("sends a decorated crop and pastes the generated image only inside the studen
       .removeAlpha()
       .raw()
       .toBuffer();
-    expect(bytes[1]).toBeGreaterThan(240);
+    let changedOutside = 0;
+    for (let y = 0; y < 200; y++)
+      for (let x = 0; x < 200; x++) {
+        if (x >= 50 && y >= 50 && x < 150 && y < 150 && x + y >= 154) continue;
+        const i = (200 * y + x) * 3;
+        if (bytes[i] !== 255 || bytes[i + 1] !== 255 || bytes[i + 2] !== 255)
+          changedOutside++;
+      }
+    expect(changedOutside).toBe(0);
+    expect(bytes[(70 * 200 + 70) * 3 + 1]).toBe(255);
     expect(bytes[(100 * 200 + 100) * 3 + 1]).toBeLessThan(20);
   } finally {
     vi.unstubAllGlobals();
