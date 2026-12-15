@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { OrbitEditor, type OrbitTools } from "./OrbitEditor";
 import { GardenOrbit } from "@/components/GardenOrbit";
 import { GardenColors } from "./GardenColors";
 import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
@@ -16,7 +17,7 @@ import {
   moveOnGround,
   onGround,
 } from "@/lib/campus-tour";
-import { useRef, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import type { SchoolProject } from "@/domain/models";
 import {
   asset,
@@ -106,6 +107,10 @@ export default function Florist({
     ? sceneUrl(d.place)
     : source || "/assets/schools/bongsun/front-reference.jpg";
   const [step, go] = useState(0);
+  const [three, showThree] = useState(true);
+  const [wide, startWide] = useState(false);
+  const [rotateOnly, setRotateOnly] = useState(false);
+  const in3D = tour && step === 1 && three;
   const [active, select] = useState(-1);
   const [kind, pick] = useState(tour ? 2 : 0);
   const [busy, wait] = useState(false);
@@ -129,8 +134,57 @@ export default function Florist({
     id: number;
     trail?: GardenItem[];
   } | null>(null);
+  const orbit = useRef<OrbitTools>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const transfer = useRef<{
+    pointer: number;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
+  const skipClick = useRef(false);
+  function pickFromPalette(
+    e: PointerEvent<HTMLButtonElement>,
+    material: number,
+  ) {
+    if (!in3D || busy || !e.isPrimary || e.button !== 0) return;
+    skipClick.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    transfer.current = {
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+    };
+    if (ghost.current)
+      ghost.current.style.backgroundImage =
+        "url(" + groundAsset(material) + ")";
+  }
+  function dragFromPalette(e: PointerEvent<HTMLButtonElement>) {
+    const g = transfer.current;
+    if (!g || g.pointer !== e.pointerId || !ghost.current) return;
+    if (!g.moved && Math.hypot(g.x - e.clientX, g.y - e.clientY) < 7) return;
+    g.moved = true;
+    ghost.current.hidden = false;
+    ghost.current.style.transform =
+      "translate3d(" + (e.clientX - 32) + "px," + (e.clientY - 65) + "px,0)";
+  }
+  function finishFromPalette(
+    e: PointerEvent<HTMLButtonElement>,
+    material: number,
+  ) {
+    const g = transfer.current;
+    if (!g || g.pointer !== e.pointerId) return;
+    if (ghost.current) ghost.current.hidden = true;
+    transfer.current = null;
+    if (e.type !== "pointerup" || !g.moved) return;
+    skipClick.current = true;
+    tool(material);
+    orbit.current?.drop(material, e);
+  }
   const painting = isGravel(kind);
   function tool(i: number) {
+    setRotateOnly(false);
     pick(i);
     select(-1);
     eraser(false);
@@ -156,6 +210,7 @@ export default function Florist({
             t = d.items[i];
           if (!t) return;
           select(i);
+          setRotateOnly(false);
           pick(t.kind);
           categoryTo(
             sections.findIndex((c) => c.kinds.some((k) => k === t.kind)),
@@ -207,22 +262,6 @@ export default function Florist({
       items: d.items.map((v, i) => (i === active ? { ...v, ...patch } : v)),
     });
   }
-  function orbitOptions() {
-    const choices = [{ name: "내 설계", plan: d }];
-    if (shared) {
-      for (const seat of room.seats)
-        if (seat.plan && !seat.mine)
-          choices.push({ name: seat.nickname, plan: seat.plan });
-    } else {
-      for (const i of tourNames.keys()) {
-        if (i === d.place) continue;
-        const plan = restore(key + ":bed:" + i);
-        if (plan.place === i && plan.items.length)
-          choices.push({ name: "내 설계", plan });
-      }
-    }
-    return choices;
-  }
   function point(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
     return {
@@ -238,6 +277,18 @@ export default function Florist({
       : undefined,
   );
   const room = useRoom(shared ? project.classCode : undefined, editKey);
+  const otherBeds = useMemo(() => {
+    if (!in3D) return [];
+    if (shared)
+      return room.seats.flatMap((seat) =>
+        seat.plan && !seat.mine ? [seat.plan] : [],
+      );
+    return tourNames.flatMap((_, i) => {
+      if (i === d.place) return [];
+      const saved = restore(key + ":bed:" + i);
+      return saved.place === i && saved.items.length ? [saved] : [];
+    });
+  }, [in3D, shared, room.seats, key, d.place]);
   const mine = room.seats.find((v) => v.mine);
   const [locked, lock] = useState<number>();
   const taken = mine?.zone ?? locked;
@@ -264,8 +315,30 @@ export default function Florist({
             : [],
     });
   }
-  const nextPlace = tour && step === 0 ? explore : d.place;
-  async function proceed() {
+  function startOrbit() {
+    if (busy) return;
+    if (step === 0) {
+      const target = explore >= 0 ? explore : (taken ?? d.place);
+      if (shared && explore < 0 && taken === undefined) {
+        visit(0);
+        note("먼저 꾸밀 구역을 골라 주세요.");
+        return;
+      }
+      if (unavailable(target)) return;
+      visit(target);
+      void proceed(target, explore < 0);
+      return;
+    }
+    toggle(false);
+    showThree(true);
+    startWide(false);
+    setRotateOnly(false);
+    note("");
+    go(1);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  async function proceed(target?: number, overview = false) {
+    const nextPlace = tour && step === 0 ? (target ?? explore) : d.place;
     if (step === 3) {
       openKit();
       return;
@@ -292,6 +365,9 @@ export default function Florist({
     }
     if (step === 0) {
       if (nextPlace !== d.place) choose(nextPlace);
+      showThree(true);
+      startWide(overview);
+      setRotateOnly(false);
       eraser(false);
       showGuides(false);
       select(-1);
@@ -535,7 +611,7 @@ export default function Florist({
         type="button"
         className={s.enter}
         disabled={busy || unavailable(explore)}
-        onClick={proceed}
+        onClick={() => void proceed()}
       >
         {busy
           ? "입장 중…"
@@ -556,12 +632,49 @@ export default function Florist({
           {tour && !shared ? "봉선중학교 · 개인 연습" : project.schoolName} ·{" "}
           {nickname}
         </span>
-        {tour && (
-          <GardenOrbit
-            options={orbitOptions}
-            initial={step === 0 ? explore : d.place}
-          />
-        )}
+        {tour &&
+          (editing ? (
+            <div className={s.switchView} role="group" aria-label="꾸미기 화면">
+              <button
+                type="button"
+                aria-pressed={in3D}
+                disabled={busy}
+                onClick={() => {
+                  showThree(true);
+                  setRotateOnly(false);
+                  note("");
+                }}
+              >
+                360° 꾸미기
+              </button>
+              <button
+                type="button"
+                aria-pressed={!in3D}
+                disabled={busy}
+                onClick={() => {
+                  showThree(false);
+                  startWide(false);
+                  setMissing(false);
+                  note("");
+                }}
+              >
+                사진 꾸미기
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={s.orbitEntry}
+              disabled={
+                busy || (step === 0 && explore >= 0 && unavailable(explore))
+              }
+              onClick={startOrbit}
+            >
+              {step === 0 && shared && explore < 0 && taken === undefined
+                ? "360° 꾸밀 구역 선택"
+                : "360°로 꾸미기"}
+            </button>
+          ))}
         <button className={s.legacy} onClick={legacy} disabled={busy}>
           기존 3D 수업
         </button>
@@ -601,8 +714,8 @@ export default function Florist({
               aim
             ) : (
               <p className={s.guide}>
-                A~F를 골라 정원을 꾸며요. AI가 재료의 색을 분석하고, 수업 코드가
-                있으면 완성 모습도 그려 줘요.
+                A~F 중 한 곳을 골라 3D로 학교를 돌려 가며 꾸며요. AI가 정원의
+                색을 분석하고, 수업 코드가 있으면 완성 모습도 그려 줘요.
               </p>
             )}
             {room.error && <p role="alert">{room.error}</p>}
@@ -620,194 +733,229 @@ export default function Florist({
             </p>
           </CampusWalk>
           <p className={s.sourceInfo}>
-            학교 전경과 위성사진을 참고했어요. 화단과 통로의 모습은 AI가 상상한
-            것으로 실제와 다를 수 있어요.
+            학교 전경과 위성사진을 참고해 3D 모형을 만들었어요. 화단과 통로의
+            모습은 AI가 상상한 것으로 실제와 다를 수 있어요.
           </p>
         </section>
       ) : (
         <section className={s.grid}>
           <div>
-            <div
-              style={{
-                aspectRatio: tour
-                  ? 1672 / 941
-                  : zoom
-                    ? (ratio * vw) / vh
-                    : ratio,
-              }}
-              className={s.frame}
-              data-edit={editing}
-              data-tour={tour}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                alt={tour ? tourNames[d.place] + " AI 예상 공간" : "학교 전경"}
-                draggable={false}
-                src={photo}
-                onLoad={(e) =>
-                  resize(
-                    e.currentTarget.naturalWidth /
-                      e.currentTarget.naturalHeight,
-                  )
-                }
-                onError={() => setMissing(true)}
-                style={
-                  zoom
-                    ? {
-                        width: pct(1 / vw),
-                        height: pct(1 / vh),
-                        left: pct(-vx / vw),
-                        top: pct(-vy / vh),
-                      }
-                    : {}
-                }
-              />
-              {result && !compare && step >= 2 && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  className={s.ai}
-                  src={result}
-                  alt="AI가 그린 정원 예상도"
-                />
-              )}
-              {tour && (
-                <div className={s.sceneTag}>
-                  {tourNames[d.place]}　·　
-                  {result && !compare && step >= 2
-                    ? "AI 정원 시안"
-                    : step >= 2
-                      ? "내 배치"
-                      : "AI 예상 공간"}
-                </div>
-              )}
-              {editing && tour && guides && (
-                <svg
-                  aria-hidden="true"
-                  className={s.guideOverlay}
-                  viewBox="0 0 600 338"
-                  preserveAspectRatio="none"
-                >
-                  <path
-                    d={groundPath(d.place) + " L600 0 L0 0 Z"}
-                    fill="#12352a65"
-                  />
-                  <path
-                    d={groundPath(d.place)}
-                    fill="none"
-                    stroke="#fff"
-                    strokeWidth="2"
-                    strokeDasharray="6 4"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-              )}
-              {editing && !tour && (
-                <svg
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    width: "100%",
-                    height: "100%",
-                    pointerEvents: "none",
-                  }}
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                >
-                  <path
-                    fillRule="evenodd"
-                    fill="#071e1db0"
-                    stroke="#fff"
-                    strokeWidth="2"
-                    strokeDasharray="6 4"
-                    vectorEffect="non-scaling-stroke"
-                    d={
-                      "M-1 -1H101V101H-1Z M" +
-                      zones[d.place].outline
-                        ?.map((p) => {
-                          const x = d.x + p.x * d.w,
-                            y = d.y + p.y * d.h;
-                          return [
-                            zoom ? (x - vx) / vw : x,
-                            zoom ? (y - vy) / vh : y,
-                          ]
-                            .map((n) => n * 100)
-                            .join(" ");
-                        })
-                        .join(" L") +
-                      "Z"
-                    }
-                  />
-                </svg>
-              )}
-              <div
-                className={tour ? s.bed : s.area}
-                data-zone={false}
-                style={
-                  zoom
-                    ? {
-                        left: pct((d.x - vx) / vw),
-                        top: pct((d.y - vy) / vh),
-                        width: pct(d.w / vw),
-                        height: pct(d.h / vh),
-                      }
-                    : {
-                        left: pct(d.x),
-                        top: pct(d.y),
-                        width: pct(d.w),
-                        height: pct(d.h),
-                      }
-                }
-                onPointerDown={(e) => place(e, true)}
-                onPointerMove={(e) => place(e, false)}
-                onLostPointerCapture={(e) => {
-                  if (drag.current?.id === e.pointerId) drag.current = null;
+            {in3D ? (
+              <OrbitEditor
+                ref={orbit}
+                plan={d}
+                others={otherBeds}
+                kind={kind}
+                active={active}
+                width={width}
+                erase={erase}
+                shared={shared}
+                overview={wide}
+                busy={busy}
+                rotateOnly={rotateOnly}
+                free={setRotateOnly}
+                onZone={(i) => {
+                  if (shared || unavailable(i)) return;
+                  choose(i);
+                  visit(i);
+                  select(-1);
+                  eraser(false);
                 }}
+                onEdit={(plan, index) => {
+                  if (busy || (shared && plan.place !== d.place)) return;
+                  if (plan.place !== d.place) visit(plan.place);
+                  update(plan);
+                  select(index);
+                }}
+                onSelect={select}
+                onError={note}
+                onErased={() => eraser(false)}
+              />
+            ) : (
+              <div
+                style={{
+                  aspectRatio: tour
+                    ? 1672 / 941
+                    : zoom
+                      ? (ratio * vw) / vh
+                      : ratio,
+                }}
+                className={s.frame}
+                data-edit={editing}
+                data-tour={tour}
               >
-                {(!result || compare || step < 2) &&
-                  (tour ? (
-                    <PlantedItems
-                      grounded
-                      items={d.items}
-                      active={editing ? active : -1}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  alt={
+                    tour ? tourNames[d.place] + " AI 예상 공간" : "학교 전경"
+                  }
+                  draggable={false}
+                  src={photo}
+                  onLoad={(e) =>
+                    resize(
+                      e.currentTarget.naturalWidth /
+                        e.currentTarget.naturalHeight,
+                    )
+                  }
+                  onError={() => setMissing(true)}
+                  style={
+                    zoom
+                      ? {
+                          width: pct(1 / vw),
+                          height: pct(1 / vh),
+                          left: pct(-vx / vw),
+                          top: pct(-vy / vh),
+                        }
+                      : {}
+                  }
+                />
+                {result && !compare && step >= 2 && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    className={s.ai}
+                    src={result}
+                    alt="AI가 그린 정원 예상도"
+                  />
+                )}
+                {tour && (
+                  <div className={s.sceneTag}>
+                    {tourNames[d.place]}　·　
+                    {result && !compare && step >= 2
+                      ? "AI 정원 시안"
+                      : step >= 2
+                        ? "내 배치"
+                        : "AI 예상 공간"}
+                  </div>
+                )}
+                {editing && tour && guides && (
+                  <svg
+                    aria-hidden="true"
+                    className={s.guideOverlay}
+                    viewBox="0 0 600 338"
+                    preserveAspectRatio="none"
+                  >
+                    <path
+                      d={groundPath(d.place) + " L600 0 L0 0 Z"}
+                      fill="#12352a65"
                     />
-                  ) : (
-                    d.items.map((item, i) => (
-                      <span
-                        key={i}
-                        data-idx={i}
-                        data-selected={editing && i === active}
-                        style={{
-                          zIndex: isGravel(item.kind) ? 0 : 1,
-                          transform:
-                            "translate(-50%, -50%) rotate(" +
-                            (item.rotation ?? 0) +
-                            "deg)",
-                          left: pct(item.x),
-                          top: pct(item.y),
-                          width: pct(item.size),
-                          height: pct(item.size),
-                          backgroundImage: "url(" + asset(item.kind) + ")",
-                        }}
+                    <path
+                      d={groundPath(d.place)}
+                      fill="none"
+                      stroke="#fff"
+                      strokeWidth="2"
+                      strokeDasharray="6 4"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+                )}
+                {editing && !tour && (
+                  <svg
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      width: "100%",
+                      height: "100%",
+                      pointerEvents: "none",
+                    }}
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                  >
+                    <path
+                      fillRule="evenodd"
+                      fill="#071e1db0"
+                      stroke="#fff"
+                      strokeWidth="2"
+                      strokeDasharray="6 4"
+                      vectorEffect="non-scaling-stroke"
+                      d={
+                        "M-1 -1H101V101H-1Z M" +
+                        zones[d.place].outline
+                          ?.map((p) => {
+                            const x = d.x + p.x * d.w,
+                              y = d.y + p.y * d.h;
+                            return [
+                              zoom ? (x - vx) / vw : x,
+                              zoom ? (y - vy) / vh : y,
+                            ]
+                              .map((n) => n * 100)
+                              .join(" ");
+                          })
+                          .join(" L") +
+                        "Z"
+                      }
+                    />
+                  </svg>
+                )}
+                <div
+                  className={tour ? s.bed : s.area}
+                  data-zone={false}
+                  style={
+                    zoom
+                      ? {
+                          left: pct((d.x - vx) / vw),
+                          top: pct((d.y - vy) / vh),
+                          width: pct(d.w / vw),
+                          height: pct(d.h / vh),
+                        }
+                      : {
+                          left: pct(d.x),
+                          top: pct(d.y),
+                          width: pct(d.w),
+                          height: pct(d.h),
+                        }
+                  }
+                  onPointerDown={(e) => place(e, true)}
+                  onPointerMove={(e) => place(e, false)}
+                  onLostPointerCapture={(e) => {
+                    if (drag.current?.id === e.pointerId) drag.current = null;
+                  }}
+                >
+                  {(!result || compare || step < 2) &&
+                    (tour ? (
+                      <PlantedItems
+                        grounded
+                        items={d.items}
+                        active={editing ? active : -1}
                       />
-                    ))
+                    ) : (
+                      d.items.map((item, i) => (
+                        <span
+                          key={i}
+                          data-idx={i}
+                          data-selected={editing && i === active}
+                          style={{
+                            zIndex: isGravel(item.kind) ? 0 : 1,
+                            transform:
+                              "translate(-50%, -50%) rotate(" +
+                              (item.rotation ?? 0) +
+                              "deg)",
+                            left: pct(item.x),
+                            top: pct(item.y),
+                            width: pct(item.size),
+                            height: pct(item.size),
+                            backgroundImage: "url(" + asset(item.kind) + ")",
+                          }}
+                        />
+                      ))
+                    ))}
+                </div>
+                {step === 0 &&
+                  zones.map((z, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className={s.zone}
+                      style={{ ...rect(z), clipPath: clipZone(z) }}
+                      aria-label={letters[i] + " " + z.name}
+                      aria-pressed={d.place === i}
+                      disabled={unavailable(i)}
+                      onClick={() => choose(i)}
+                    >
+                      {letters[i]}
+                    </button>
                   ))}
               </div>
-              {step === 0 &&
-                zones.map((z, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className={s.zone}
-                    style={{ ...rect(z), clipPath: clipZone(z) }}
-                    aria-label={letters[i] + " " + z.name}
-                    aria-pressed={d.place === i}
-                    disabled={unavailable(i)}
-                    onClick={() => choose(i)}
-                  >
-                    {letters[i]}
-                  </button>
-                ))}
-            </div>
+            )}
             {editing && chosen && !isGravel(chosen.kind) && (
               <div
                 className={s.adjust}
@@ -863,7 +1011,7 @@ export default function Florist({
                 　/　{zones[d.place].name}　·　{moods[d.mood]}
               </p>
             )}
-            {missing && (
+            {missing && !in3D && (
               <p role="alert">
                 사진을 불러오지 못했어요. 선생님께 사진 등록을 요청하세요.
               </p>
@@ -877,7 +1025,8 @@ export default function Florist({
                     : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
               </p>
             )}
-            {editing && (
+            {in3D && !chosen && recoverable}
+            {editing && !in3D && (
               <div className={s.placeHint}>
                 {!chosen && recoverable}
                 <p>
@@ -963,8 +1112,20 @@ export default function Florist({
                     <button
                       key={i}
                       type="button"
+                      className={in3D ? s.dragChoice : undefined}
+                      onPointerDown={(e) => pickFromPalette(e, i)}
+                      onPointerMove={dragFromPalette}
+                      onPointerUp={(e) => finishFromPalette(e, i)}
+                      onLostPointerCapture={(e) => finishFromPalette(e, i)}
+                      onPointerCancel={(e) => finishFromPalette(e, i)}
                       aria-pressed={kind === i}
-                      onClick={() => tool(i)}
+                      onClick={(e) => {
+                        if (e.detail > 0 && skipClick.current) {
+                          skipClick.current = false;
+                          return;
+                        }
+                        tool(i);
+                      }}
                     >
                       <i
                         style={{
@@ -976,6 +1137,14 @@ export default function Florist({
                     </button>
                   ))}
                 </div>
+                {in3D && (
+                  <div
+                    hidden
+                    ref={ghost}
+                    aria-hidden="true"
+                    className={s.ghost}
+                  />
+                )}
                 {painting && (
                   <div className={s.brush}>
                     <label>
@@ -995,7 +1164,10 @@ export default function Florist({
                       type="button"
                       aria-pressed={erase}
                       disabled={!d.items.some((t) => isGravel(t.kind))}
-                      onClick={() => eraser(!erase)}
+                      onClick={() => {
+                        setRotateOnly(false);
+                        eraser(!erase);
+                      }}
                     >
                       {erase ? "다시 그리기" : "자갈길 지우기"}
                     </button>
@@ -1028,6 +1200,22 @@ export default function Florist({
                     마지막 배치 취소
                   </button>
                 </div>
+                {tour &&
+                  shared &&
+                  room.seats.some((v) => !v.mine && v.plan) && (
+                    <GardenOrbit
+                      label="친구 정원 둘러보기"
+                      initial={d.place}
+                      options={() => [
+                        { name: "내 설계", plan: d },
+                        ...room.seats.flatMap((v) =>
+                          v.plan && !v.mine
+                            ? [{ name: v.nickname, plan: v.plan }]
+                            : [],
+                        ),
+                      ]}
+                    />
+                  )}
                 <div className={s.aiHint}>
                   <strong>다음 단계 · AI 색 분석</strong>
                   <p>
@@ -1165,11 +1353,11 @@ export default function Florist({
                 className={s.primary}
                 disabled={
                   busy ||
-                  missing ||
+                  (missing && !in3D) ||
                   (editing && !d.items.length) ||
                   (step === 0 && unavailable(d.place))
                 }
-                onClick={proceed}
+                onClick={() => void proceed()}
               >
                 {
                   [

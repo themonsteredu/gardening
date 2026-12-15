@@ -690,3 +690,66 @@
     padding-inline: 6px;
   }
 }
+.grid > div {
+  min-width: 0;
+}
+.wrap .top .orbitEntry,
+.wrap .switchView button[aria-pressed="true"] {
+  background: #075845;
+  color: white;
+  border-color: #075845;
+  font-weight: 700;
+  box-shadow: none;
+}
+.switchView {
+  display: flex;
+  gap: 3px;
+  border: 1px solid #d1dfd7;
+  background: #eaf1ec;
+  padding: 3px;
+  border-radius: 12px;
+}
+.wrap .switchView button {
+  padding: 7px 12px;
+  min-height: 36px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 14px;
+}
+@media (max-width: 980px) {
+  .wrap .switchView button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 540px) {
+  .top .switchView {
+    order: 5;
+    flex: 1 1 100%;
+  }
+  .wrap .switchView button {
+    flex: 1;
+  }
+}
+
+.wrap .choices .dragChoice {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+.wrap .choices .dragChoice:active {
+  cursor: grabbing;
+}
+.ghost {
+  position: fixed;
+  z-index: 20;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+  background: center bottom/contain no-repeat;
+  filter: drop-shadow(0 4px 4px #173c3359);
+}

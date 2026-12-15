@@ -150,6 +150,7 @@ export function drawCampusFallback(
   view: OrbitCamera,
   items: OrbitItem[],
   images: Map<number, HTMLImageElement>,
+  editablePlace?: number,
 ) {
   const p = (x: number, y: number, z: number) => projectOrbit(view, x, y, z);
   const rad = (view.angle * Math.PI) / 180;
@@ -296,12 +297,14 @@ export function drawCampusFallback(
   // Ground-contact depth, not centre of crown, determines occlusion.
   const sprites: { x: number; z: number; depth: number; draw: () => void }[] =
     [];
+  const editingGravel: (() => void)[] = [];
+  const editingPlants: typeof sprites = [];
   for (const item of items) {
     const { x, z, kind, size, rotation } = item;
     const image = images.get(kind);
     if (!image?.naturalWidth) continue;
     const gravel = isGravel(kind),
-      pos = p(x, 0.55, z);
+      pos = p(x, gravel ? 0.68 : 1.1, z);
     const side = gravel ? size : size * view.scale,
       ratio = side / Math.max(image.naturalWidth, image.naturalHeight);
     const w = image.naturalWidth * ratio,
@@ -309,14 +312,18 @@ export function drawCampusFallback(
     function draw() {
       ctx.save();
       if (gravel) {
-        plane(0.5);
+        plane(0.68);
         ctx.translate(x, z);
       } else {
-        plane(0.45);
-        ctx.beginPath();
-        ctx.ellipse(x, z, size * 0.26, size * 0.15, 0, 0, 2 * Math.PI);
-        ctx.fillStyle = "#252d2544";
-        ctx.fill();
+        plane(0.85);
+        ctx.translate(x, z);
+        ctx.scale(size * 0.42, size * 0.255);
+        const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        shade.addColorStop(0, "#241d0c9c");
+        shade.addColorStop(0.5, "#241d0c53");
+        shade.addColorStop(1, "#241d0c00");
+        ctx.fillStyle = shade;
+        ctx.fillRect(-1, -1, 2, 2);
         ctx.setTransform(1, 0, 0, 1, pos.x, pos.y);
       }
       ctx.rotate((rotation * Math.PI) / 180);
@@ -329,8 +336,17 @@ export function drawCampusFallback(
       );
       ctx.restore();
     }
-    if (gravel) draw();
-    else sprites.push({ x, z, depth: pos.depth, draw });
+    const editing = item.place === editablePlace;
+    if (gravel) {
+      if (editing) editingGravel.push(draw);
+      else draw();
+    } else
+      (editing ? editingPlants : sprites).push({
+        x,
+        z,
+        depth: pos.depth,
+        draw,
+      });
   }
   for (const [x, z, h] of treeline) {
     const a = p(x, 0, z),
@@ -396,5 +412,8 @@ export function drawCampusFallback(
   ];
   if (front) layers.reverse();
   for (const draw of layers) draw();
+  for (const draw of editingGravel) draw();
+  editingPlants.sort((a, b) => a.depth - b.depth);
+  for (const sprite of editingPlants) sprite.draw();
   ctx.restore();
 }

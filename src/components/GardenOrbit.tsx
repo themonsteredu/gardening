@@ -22,11 +22,23 @@ type Renderer = ReturnType<
 const letters = "ABCDEF";
 const limit = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
-function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
+export function OrbitSurface({
+  view,
+  items,
+  editablePlace,
+}: {
+  view: OrbitCamera;
+  items: OrbitItem[];
+  editablePlace?: number;
+}) {
+  const cache = useRef(new Map<number, Promise<HTMLImageElement>>());
   const ref = useRef<HTMLDivElement>(null);
   const [renderer, setRenderer] = useState<Renderer>();
   const [warning, warn] = useState("");
-  const [loaded, setLoaded] = useState<OrbitItem[]>();
+  const [loaded, setLoaded] = useState<{
+    items: OrbitItem[];
+    editablePlace?: number;
+  }>();
   useEffect(() => {
     const host = ref.current!;
     let ended = false;
@@ -54,6 +66,7 @@ function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
         warn("학교 모형을 열 수 없어요. 다른 브라우저에서 확인해 주세요.");
         return;
       }
+      let edit: number | undefined;
       let materials: OrbitItem[] = [],
         images = new Map<number, HTMLImageElement>();
       mount(
@@ -63,14 +76,15 @@ function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
             if (canvas.width !== v.width) canvas.width = v.width;
             if (canvas.height !== v.height) canvas.height = v.height;
             ctx.clearRect(0, 0, v.width, v.height);
-            drawCampusFallback(ctx, v, materials, images);
+            drawCampusFallback(ctx, v, materials, images, edit);
           },
-          setGarden(data, map) {
+          setGarden(data, map, place) {
+            edit = place;
             materials = data;
             images = map;
           },
           dispose() {
-            images.clear();
+            images = new Map();
           },
         },
         "canvas",
@@ -113,15 +127,25 @@ function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
     const kinds = [...new Set(items.map((item) => item.kind))];
     Promise.allSettled(
       kinds.map(async (k) => {
-        const image = new Image();
-        image.src = groundAsset(k);
-        await image.decode();
-        images.set(k, image);
+        let requested = cache.current.get(k);
+        if (!requested) {
+          const image = new Image();
+          image.src = groundAsset(k);
+          requested = image
+            .decode()
+            .then(() => image)
+            .catch((err) => {
+              cache.current.delete(k);
+              throw err;
+            });
+          cache.current.set(k, requested);
+        }
+        images.set(k, await requested);
       }),
     ).then(() => {
       if (cancelled) return;
-      renderer.setGarden(items, images);
-      setLoaded(items);
+      renderer.setGarden(items, images, editablePlace);
+      setLoaded({ items, editablePlace });
       warn(
         images.size !== kinds.length
           ? "일부 재료 사진을 불러오지 못했어요."
@@ -131,7 +155,7 @@ function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
     return () => {
       cancelled = true;
     };
-  }, [renderer, items]);
+  }, [renderer, items, editablePlace]);
   useEffect(() => {
     if (!renderer || !view.width || !view.height) return;
     const id = requestAnimationFrame(() => renderer.draw(view));
@@ -143,9 +167,11 @@ function Surface({ view, items }: { view: OrbitCamera; items: OrbitItem[] }) {
         ref={ref}
         className={s.surface}
         data-objects={items.length}
-        data-loaded={loaded === items}
+        data-loaded={
+          loaded?.items === items && loaded.editablePlace === editablePlace
+        }
       />
-      {(warning || !renderer || loaded !== items) && (
+      {(warning || !renderer || !loaded) && (
         <span className={s.loading} role="status">
           {warning || "학교 모형을 준비하고 있어요…"}
         </span>
@@ -327,7 +353,7 @@ function Viewer({
               if (drag.current?.id === e.pointerId) drag.current = null;
             }}
           >
-            <Surface view={view} items={items} />
+            <OrbitSurface view={view} items={items} />
             {markers &&
               focus === -1 &&
               w > 0 &&
@@ -496,9 +522,11 @@ function Viewer({
 export function GardenOrbit({
   options,
   initial = -1,
+  label = "학교 360° 보기",
 }: {
   options: () => Choice[];
   initial?: number;
+  label?: string;
 }) {
   const [snapshot, open] = useState<Choice[]>();
   return (
@@ -522,7 +550,7 @@ export function GardenOrbit({
         >
           <path d="M8 15C4 14 1 12.6 1 10c0-3 5-5 12-5s12 2.2 12 5c0 2.7-4.1 5-11 5H9m4-4-4 4 4 4" />
         </svg>{" "}
-        학교 360° 보기
+        {label}
       </button>
       {snapshot &&
         createPortal(

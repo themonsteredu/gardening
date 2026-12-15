@@ -17,8 +17,20 @@ function cutout(image: HTMLImageElement) {
   t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-function release(group: T.Object3D) {
-  const resources = new Set<{ dispose: () => void }>();
+function shadowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d")!;
+  const shade = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  shade.addColorStop(0, "#ffffff9c");
+  shade.addColorStop(0.5, "#ffffff53");
+  shade.addColorStop(1, "#ffffff00");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 64, 64);
+  return new T.CanvasTexture(c);
+}
+function release(group: T.Object3D, cached: Iterable<{ dispose: () => void }>) {
+  const resources = new Set<{ dispose: () => void }>(cached);
   group.traverse((obj) => {
     if (obj instanceof T.Mesh || obj instanceof T.Sprite) {
       if (obj instanceof T.InstancedMesh) resources.add(obj);
@@ -56,78 +68,132 @@ export function createOrbitRenderer(
     light,
     plants,
   );
+  const textures = new Map<number, T.Texture>();
+  const shade = shadowTexture();
+  const plane = new T.PlaneGeometry(1, 1);
+  const pose = new T.Object3D();
+  pose.rotation.x = -Math.PI / 2;
+
+  // Reuse the two sets of ground layers and sprites while editing. A separate
+  // drawing order keeps just the student's work reachable behind school walls.
+  function layers(editing: boolean) {
+    const sprites: T.Sprite[] = [];
+    const gravel = new Map<number, T.InstancedMesh>();
+    let shadows: T.InstancedMesh | undefined;
+    function stamps(
+      previous: T.InstancedMesh | undefined,
+      points: OrbitItem[],
+      map: T.Texture,
+      isShadow: boolean,
+    ) {
+      if (!points.length) {
+        if (previous) previous.visible = false;
+        return previous;
+      }
+      let mesh = previous;
+      if (!mesh || mesh.instanceMatrix.count < points.length) {
+        const material =
+          mesh?.material ??
+          new T.MeshBasicMaterial({
+            map,
+            color: isShadow ? 0x241d0c : 0xffffff,
+            transparent: editing || isShadow,
+            alphaTest: isShadow ? 0 : 0.22,
+            depthTest: !editing,
+            depthWrite: !editing && !isShadow,
+          });
+        if (mesh) {
+          plants.remove(mesh);
+          mesh.dispose();
+        }
+        const capacity = 2 ** Math.ceil(Math.log2(Math.max(32, points.length)));
+        mesh = new T.InstancedMesh(plane, material, capacity);
+        mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = editing ? (isShadow ? 2 : 1) : isShadow ? -1 : 0;
+        plants.add(mesh);
+      }
+      mesh.count = points.length;
+      mesh.visible = true;
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        pose.position.set(p.x, isShadow ? 0.85 : 0.68, p.z);
+        pose.scale.set(
+          isShadow ? p.size * 0.84 : p.size,
+          isShadow ? p.size * 0.51 : p.size,
+          1,
+        );
+        pose.updateMatrix();
+        mesh.setMatrixAt(i, pose.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      return mesh;
+    }
+    return (points: OrbitItem[]) => {
+      const casts: OrbitItem[] = [];
+      const stones = new Map<number, OrbitItem[]>();
+      for (const p of points) {
+        const map = textures.get(p.kind);
+        if (!map) continue;
+        if (isGravel(p.kind)) {
+          if (!stones.has(p.kind)) stones.set(p.kind, []);
+          stones.get(p.kind)!.push(p);
+          continue;
+        }
+        const index = casts.length;
+        let sprite = sprites[index];
+        if (!sprite) {
+          sprite = new T.Sprite(
+            new T.SpriteMaterial({
+              map,
+              alphaTest: 0.11,
+              depthWrite: false,
+              depthTest: !editing,
+            }),
+          );
+          sprite.renderOrder = editing ? 3 : 0;
+          sprites.push(sprite);
+          plants.add(sprite);
+        }
+        sprite.visible = true;
+        sprite.material.map = map;
+        sprite.material.rotation = (-p.rotation * Math.PI) / 180;
+        sprite.scale.setScalar(p.size);
+        sprite.position.set(p.x, 1.1, p.z);
+        sprite.center.set(0.5, 1 - groundAnchor(p.kind));
+        casts.push(p);
+      }
+      for (let i = casts.length; i < sprites.length; i++)
+        sprites[i].visible = false;
+      shadows = stamps(shadows, casts, shade, true);
+      for (const [kind, mesh] of gravel)
+        if (!stones.has(kind)) mesh.visible = false;
+      for (const [kind, group] of stones)
+        gravel.set(
+          kind,
+          stamps(gravel.get(kind), group, textures.get(kind)!, false)!,
+        );
+    };
+  }
+  const backdrop = layers(false),
+    foreground = layers(true);
   function setGarden(
     items: OrbitItem[],
     images: Map<number, HTMLImageElement>,
+    editablePlace?: number,
   ) {
-    release(plants);
-    const marks = new Map<number, OrbitItem[]>();
-    for (const p of items) {
-      if (!images.has(p.kind)) continue;
-      if (!marks.has(p.kind)) marks.set(p.kind, []);
-      marks.get(p.kind)!.push(p);
-    }
-    const pose = new T.Object3D();
-    const shadows: OrbitItem[] = [];
-    for (const [kind, group] of marks) {
-      const map = cutout(images.get(kind)!);
-      if (isGravel(kind)) {
-        const layer = new T.InstancedMesh(
-          new T.PlaneGeometry(1, 1),
-          new T.MeshBasicMaterial({ map, alphaTest: 0.22 }),
-          group.length,
-        );
-        group.forEach((p, i) => {
-          pose.position.set(p.x, 0.68, p.z);
-          pose.scale.setScalar(p.size);
-          pose.rotation.set(-Math.PI / 2, 0, 0);
-          pose.updateMatrix();
-          layer.setMatrixAt(i, pose.matrix);
-        });
-        plants.add(layer);
-        continue;
+    const fixed: OrbitItem[] = [],
+      editable: OrbitItem[] = [];
+    for (const item of items) {
+      if (!textures.has(item.kind)) {
+        const image = images.get(item.kind);
+        if (!image?.naturalWidth) continue;
+        textures.set(item.kind, cutout(image));
       }
-      const mats = new Map<number, T.SpriteMaterial>();
-      group.forEach((p) => {
-        if (!mats.has(p.rotation))
-          mats.set(
-            p.rotation,
-            new T.SpriteMaterial({
-              map,
-              rotation: (-p.rotation * Math.PI) / 180,
-              alphaTest: 0.11,
-              depthWrite: false,
-            }),
-          );
-        const sprite = new T.Sprite(mats.get(p.rotation)!);
-        sprite.scale.setScalar(p.size);
-        sprite.position.set(p.x, 1.1, p.z);
-        sprite.center.set(0.5, 1 - groundAnchor(kind));
-        plants.add(sprite);
-        shadows.push(p);
-      });
+      (item.place === editablePlace ? editable : fixed).push(item);
     }
-    if (shadows.length) {
-      const mesh = new T.InstancedMesh(
-        new T.CircleGeometry(1, 18),
-        new T.MeshBasicMaterial({
-          color: 0x302917,
-          transparent: true,
-          opacity: 0.23,
-          depthWrite: false,
-        }),
-        shadows.length,
-      );
-      mesh.renderOrder = -1;
-      shadows.forEach((p, i) => {
-        pose.position.set(p.x, 0.85, p.z);
-        pose.scale.set(p.size * 0.34, p.size * 0.2, 1);
-        pose.rotation.set(-Math.PI / 2, 0, 0);
-        pose.updateMatrix();
-        mesh.setMatrixAt(i, pose.matrix);
-      });
-      plants.add(mesh);
-    }
+    backdrop(fixed);
+    foreground(editable);
   }
   function draw(view: OrbitCamera) {
     const { width, height, angle, elevation, scale, x, y, z } = view;
@@ -150,7 +216,8 @@ export function createOrbitRenderer(
     draw,
     setGarden,
     dispose() {
-      release(scene);
+      release(scene, [...textures.values(), shade, plane]);
+      textures.clear();
       renderer.dispose();
     },
   };
