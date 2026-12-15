@@ -2,7 +2,7 @@ import * as T from "three";
 import { createGardenCampus } from "./garden-campus-model";
 import { groundAnchor } from "./campus-tour";
 import { isGravel } from "./florist";
-import type { OrbitCamera, OrbitItem } from "./garden-orbit";
+import { isCutaway, type OrbitCamera, type OrbitItem } from "./garden-orbit";
 
 // Square textures preserve the editor's contain-fit pivot even on wide cutouts.
 function cutout(image: HTMLImageElement) {
@@ -49,6 +49,7 @@ function release(group: T.Object3D, cached: Iterable<{ dispose: () => void }>) {
 export function createOrbitRenderer(
   canvas: HTMLCanvasElement,
   context: WebGL2RenderingContext,
+  photos: ReadonlyMap<string, HTMLImageElement>,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -58,12 +59,20 @@ export function createOrbitRenderer(
   });
   renderer.setClearColor(0xffffff, 0);
   const scene = new T.Scene();
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 2400);
+  scene.background = new T.Color(0xc9dbdf);
+  const camera = new T.PerspectiveCamera(40, 1, 1, 2600);
+  const campus = createGardenCampus(T, photos);
+  const skyline = campus.getObjectByName("skyline") as
+    | T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial>
+    | undefined;
+  const blocks = (["main", "annex", "gym", "link", "canopy"] as const).map(
+    (name) => ({ name, group: campus.getObjectByName(name) }),
+  );
   const light = new T.DirectionalLight(0xfff6e1, 1.85);
   light.position.set(-220, 360, -180);
   const plants = new T.Group();
   scene.add(
-    createGardenCampus(T),
+    campus,
     new T.HemisphereLight(0xfffdf9, 0xe2e4ff, 1.95),
     light,
     plants,
@@ -201,13 +210,23 @@ export function createOrbitRenderer(
       renderer.setSize(width, height, false);
     const a = (angle * Math.PI) / 180,
       e = (elevation * Math.PI) / 180;
-    camera.left = -(camera.right = width / (2 * scale));
-    camera.bottom = -(camera.top = height / (2 * scale));
+    const distance = view.distance ?? 660;
+    camera.aspect = width / height;
+    camera.fov =
+      (2 * Math.atan(height / (2 * scale * distance)) * 180) / Math.PI;
     camera.position.set(
-      x + 1000 * Math.cos(e) * Math.sin(a),
-      y + 1000 * Math.sin(e),
-      z - 1000 * Math.cos(e) * Math.cos(a),
+      x + distance * Math.cos(e) * Math.sin(a),
+      y + distance * Math.sin(e),
+      z - distance * Math.cos(e) * Math.cos(a),
     );
+    for (const { name, group } of blocks)
+      if (group) group.visible = !isCutaway(view, name);
+    // At steep elevations the horizon leaves the frame. Never show the
+    // vertical panorama from overhead as a ring cutting through the town.
+    if (skyline) {
+      skyline.material.opacity = T.MathUtils.clamp((35 - elevation) / 10, 0, 1);
+      skyline.visible = skyline.material.opacity > 0;
+    }
     camera.lookAt(x, y, z);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);

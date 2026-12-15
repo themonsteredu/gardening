@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
+import { PerspectiveCamera, Vector3 } from "three";
 import { groundAnchor, groundFrame, groundY, onGround } from "./campus-tour";
 import {
   gardenBeds,
+  isCutaway,
   mapGarden,
   orbitCamera,
   projectOrbit,
@@ -128,3 +130,93 @@ it("does not produce placements with a degenerate camera, unknown zone or invali
   expect(orbitToGarden(view, 1, { x: Infinity, y: 0 }, true)).toBeNull();
   expect(bedPolygon(view, -1)).toEqual([]);
 });
+
+it.each([210, 690])(
+  "tracks WebGL placement and hit positions through a full perspective turn at %i",
+  (distance) => {
+    for (const place of gardenBeds.keys()) {
+      const item = { ...tree, x: 0.14, y: 0.95, rotation: 90 };
+      const design = { ...plan, place, items: [item] };
+      const [mark] = mapGarden(design);
+      for (let angle = 0; angle <= 360; angle += 15) {
+        const cam = {
+          ...orbitCamera(
+            960,
+            560,
+            angle,
+            20 + (angle % 65),
+            1.35,
+            distance === 210 ? place : -1,
+          ),
+          distance,
+        };
+        const camera = new PerspectiveCamera(
+          (360 / Math.PI) * Math.atan(cam.height / (2 * distance * cam.scale)),
+          cam.width / cam.height,
+          1,
+          2400,
+        );
+        const a = (cam.angle * Math.PI) / 180,
+          e = (cam.elevation * Math.PI) / 180;
+        camera.position.set(
+          cam.x + distance * Math.sin(a) * Math.cos(e),
+          cam.y + distance * Math.sin(e),
+          cam.z - distance * Math.cos(a) * Math.cos(e),
+        );
+        camera.lookAt(cam.x, cam.y, cam.z);
+        camera.updateMatrixWorld();
+        const screen = new Vector3(mark.x, 1.1, mark.z).project(camera);
+        const root = projectOrbit(cam, mark.x, 1.1, mark.z);
+        expect(root.x).toBeCloseTo(((1 + screen.x) * cam.width) / 2, 8);
+        expect(root.y).toBeCloseTo(((1 - screen.y) * cam.height) / 2, 8);
+        const pos = orbitToGarden(cam, place, root)!;
+        expect(pos.x).toBeCloseTo(item.x, 9);
+        expect(pos.y).toBeCloseTo(item.y, 9);
+        const x =
+          root.x + mark.size * root.scale * (groundAnchor(item.kind) - 0.5);
+        expect(hitOrbitItem(cam, design, { x, y: root.y }, 0)).toBe(0);
+        const gravel = { ...design, items: [{ ...item, kind: 18 }] };
+        expect(
+          hitOrbitItem(
+            cam,
+            gravel,
+            projectOrbit(cam, mark.x, 0.68, mark.z),
+            0,
+            true,
+          ),
+        ).toBe(0);
+      }
+    }
+  },
+);
+
+it("rejects invalid perspective cameras and picks above the horizon", () => {
+  for (const distance of [0, -5, NaN, Infinity, 210]) {
+    const cam = { ...view, distance, elevation: 20 };
+    expect(orbitToGarden(cam, 5, { x: 600, y: -5000 }, true)).toBeNull();
+  }
+});
+
+it.each([undefined, 210])(
+  "only hides buildings between the camera and a focused bed at distance %s",
+  (distance) => {
+    const rear = { ...orbitCamera(900, 500, 180, 37, 1, 5), distance };
+    expect(isCutaway(rear, "annex")).toBe(false);
+    const focused = { ...rear, editBed: 5 };
+    expect(isCutaway(focused, "annex")).toBe(true);
+    expect(isCutaway(focused, "main")).toBe(false);
+    expect(isCutaway({ ...focused, angle: 0 }, "main")).toBe(true);
+    expect(isCutaway({ ...focused, angle: 0 }, "annex")).toBe(false);
+    expect(isCutaway({ ...focused, elevation: 85 }, "annex")).toBe(false);
+    const front = {
+      ...orbitCamera(900, 500, 0, 30, 1, 0),
+      distance,
+      editBed: 0,
+    };
+    expect(isCutaway(front, "canopy")).toBe(false);
+    expect(isCutaway(front, "main")).toBe(false);
+    expect(isCutaway({ ...front, angle: 180 }, "canopy")).toBe(true);
+    const gym = { ...orbitCamera(900, 500, 0, 30, 1, 1), distance, editBed: 1 };
+    expect(isCutaway(gym, "gym")).toBe(true);
+  },
+);

@@ -9,6 +9,13 @@ import {
   useState,
   type PointerEvent,
 } from "react";
+import {
+  bedAngle,
+  bedElevation,
+  frontAngle,
+  frontElevation,
+  schoolView,
+} from "@/lib/garden-photo-view";
 import { OrbitSurface } from "@/components/GardenOrbit";
 import { expandPlan, groundFrame, tourNames } from "@/lib/campus-tour";
 import {
@@ -22,11 +29,10 @@ import {
 import {
   centerOfBed,
   gardenBeds,
+  isCutaway,
   mapGarden,
   normalizeAngle,
-  orbitCamera,
   projectOrbit,
-  viewForBed,
 } from "@/lib/garden-orbit";
 import {
   bedPolygon,
@@ -71,9 +77,8 @@ type Drag = {
 const letters = "ABCDEF";
 const bound = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
-const tiltFor = (place: number) => (place === 1 || place >= 4 ? 79 : 62);
+
 const distance = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
-const angleFor = (place: number) => viewForBed(place) + (place === 2 ? 0 : 7);
 
 export function OrbitEditor({
   ref,
@@ -96,9 +101,14 @@ export function OrbitEditor({
 }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const [dimensions, resize] = useState([0, 0, 1]);
+  const [perspective, setPerspective] = useState(false);
   const [whole, setWhole] = useState(overview);
-  const [angle, rotate] = useState(overview ? 28 : angleFor(plan.place));
-  const [pitch, tilt] = useState(overview ? 46 : tiltFor(plan.place));
+  const [angle, rotate] = useState(
+    overview ? frontAngle : bedAngle(plan.place),
+  );
+  const [pitch, tilt] = useState(
+    overview ? frontElevation : bedElevation(plan.place),
+  );
   const [zoom, scale] = useState(1);
   const [showPins, pins] = useState(true);
 
@@ -106,24 +116,31 @@ export function OrbitEditor({
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Drag | null>(null);
   const pinch = useRef<{ start: number; zoom: number } | null>(null);
-  const view = useMemo(() => {
-    const v = orbitCamera(w, h, angle, pitch, zoom, whole ? -1 : plan.place);
-    if (!whole) {
-      const [l, t, r, b] = gardenBeds[plan.place];
-      const length = Math.max(r - l, b - t),
-        a = ((angle - viewForBed(plan.place)) * Math.PI) / 180;
-      const span = Math.min(r - l, b - t);
-      const frameW =
-        Math.abs(Math.cos(a)) * length + Math.abs(Math.sin(a)) * span;
-      const frameH =
-        (Math.abs(Math.sin(a)) * length + Math.abs(Math.cos(a)) * span) *
-        Math.sin((pitch * Math.PI) / 180);
-      // Keep the bed in view on narrow tablets, with room above the far edge for trees.
-      v.scale =
-        Math.min(w / (Math.max(frameW, 65) + 20), h / (frameH + 39)) * zoom;
-    }
-    return v;
-  }, [w, h, angle, pitch, zoom, whole, plan.place]);
+  const view = useMemo(
+    () =>
+      schoolView(
+        w,
+        h,
+        angle,
+        pitch,
+        zoom,
+        whole ? -1 : plan.place,
+        perspective,
+      ),
+    [w, h, angle, pitch, zoom, whole, plan.place, perspective],
+  );
+  // A projected back garden must not look like it is painted on a front wall.
+  const hidden = useMemo(
+    () =>
+      gardenBeds.map(
+        (_, i) =>
+          whole &&
+          (["main", "annex", "gym", "link", "canopy"] as const).some((block) =>
+            isCutaway({ ...view, editBed: i }, block),
+          ),
+      ),
+    [whole, view],
+  );
   const plans = useMemo(() => {
     const list: Plan[] = [];
     for (const p of others)
@@ -179,8 +196,9 @@ export function OrbitEditor({
     onError("");
     setWhole(overview);
     scale(1);
-    rotate(overview ? viewForBed(plan.place) + 26 : angleFor(i));
-    tilt(overview ? (plan.place >= 4 ? 65 : 48) : tiltFor(i));
+    const rear = plan.place >= 3;
+    rotate(overview ? (rear ? 162 : frontAngle) : bedAngle(i));
+    tilt(overview ? (rear ? 70 : frontElevation) : bedElevation(i));
   }
   function toPixel(pos: { clientX: number; clientY: number }): Point {
     const r = stage.current!.getBoundingClientRect();
@@ -190,9 +208,11 @@ export function OrbitEditor({
     };
   }
   function areaAt(pt: Point) {
-    if (orbitToGarden(view, plan.place, pt)) return plan;
+    if (!hidden[plan.place] && orbitToGarden(view, plan.place, pt)) return plan;
     if (!whole || shared) return null;
-    const place = gardenBeds.findIndex((_, i) => !!orbitToGarden(view, i, pt));
+    const place = gardenBeds.findIndex(
+      (_, i) => !hidden[i] && !!orbitToGarden(view, i, pt),
+    );
     if (place < 0) return null;
     return (
       plans[place] ?? { ...groundFrame, place, mood: plan.mood, items: [] }
@@ -229,6 +249,7 @@ export function OrbitEditor({
     },
   }));
   function hit(pt: Point, gravel: boolean, source: Plan) {
+    if (hidden[source.place]) return -1;
     return hitOrbitItem(view, source, pt, ratio * (whole ? 5 : 10), gravel);
   }
   function down(e: PointerEvent<HTMLDivElement>) {
@@ -261,7 +282,12 @@ export function OrbitEditor({
     gesture.current = g;
     if (rotateOnly) return;
     if (painting) {
-      if (erase || !orbitToGarden(view, source.place, pt)) return;
+      if (
+        erase ||
+        hidden[source.place] ||
+        !orbitToGarden(view, source.place, pt)
+      )
+        return;
       const id =
         source.items.reduce((n, p) => Math.max(p.stroke ?? 0, n), 0) + 1;
       const pos = orbitToGarden(view, source.place, pt)!;
@@ -361,7 +387,7 @@ export function OrbitEditor({
         );
     } else {
       rotate(normalizeAngle(g.angle + (360 * dx) / w));
-      tilt(bound(g.pitch + (86 * dy) / h, 20, 85));
+      tilt(bound(g.pitch + (86 * dy) / h, 16, 85));
     }
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
@@ -468,7 +494,7 @@ export function OrbitEditor({
             rotate(normalizeAngle(angle + (e.key === "ArrowLeft" ? -10 : 10)));
           } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
-            tilt(bound(pitch + (e.key === "ArrowUp" ? 5 : -5), 20, 85));
+            tilt(bound(pitch + (e.key === "ArrowUp" ? 5 : -5), 16, 85));
           }
         }}
         onPointerDown={down}
@@ -478,9 +504,10 @@ export function OrbitEditor({
         onLostPointerCapture={finish}
       >
         <OrbitSurface
+          setPerspective={setPerspective}
           view={view}
           items={items}
-          editablePlace={rotateOnly ? undefined : plan.place}
+          editablePlace={rotateOnly || whole ? undefined : plan.place}
         />
         {w > 0 && h > 0 && !rotateOnly && (
           <svg
@@ -490,7 +517,7 @@ export function OrbitEditor({
             className={s.guide}
           >
             {gardenBeds.map((_, i) =>
-              i === plan.place || (whole && !shared) ? (
+              !hidden[i] && (i === plan.place || (whole && !shared)) ? (
                 <polygon
                   key={i}
                   data-bed={i}
@@ -502,21 +529,21 @@ export function OrbitEditor({
                 />
               ) : null,
             )}
-            {chosen && root && (
+            {chosen && root && !hidden[plan.place] && (
               <g
                 data-selection={active}
                 transform={`translate(${root.x} ${root.y})`}
               >
                 <ellipse
-                  rx={Math.max(11 * ratio, chosen.size * view.scale * 0.32)}
-                  ry={Math.max(6 * ratio, chosen.size * view.scale * 0.1)}
+                  rx={Math.max(11 * ratio, chosen.size * root.scale * 0.32)}
+                  ry={Math.max(6 * ratio, chosen.size * root.scale * 0.1)}
                   fill="none"
                   stroke="#fff"
                   strokeWidth={4 * ratio}
                 />
                 <ellipse
-                  rx={Math.max(11 * ratio, chosen.size * view.scale * 0.32)}
-                  ry={Math.max(6 * ratio, chosen.size * view.scale * 0.1)}
+                  rx={Math.max(11 * ratio, chosen.size * root.scale * 0.32)}
+                  ry={Math.max(6 * ratio, chosen.size * root.scale * 0.1)}
                   fill="none"
                   stroke="#006046"
                   strokeWidth={2 * ratio}
@@ -616,7 +643,7 @@ export function OrbitEditor({
           type="button"
           onClick={() => {
             rotate(0);
-            tilt(whole ? 40 : 68);
+            tilt(whole ? 24 : 39);
             scale(1);
           }}
         >
@@ -626,7 +653,7 @@ export function OrbitEditor({
           type="button"
           onClick={() => {
             rotate(180);
-            tilt(whole ? 55 : 80);
+            tilt(whole ? 34 : 40);
             scale(1);
           }}
         >
@@ -646,6 +673,10 @@ export function OrbitEditor({
         </button>
       </div>
       <p className={s.hint}>{hint}</p>
+      <small className={s.origin}>
+        학교 전경 사진을 참고한 3D입니다. 건물 뒤편과 주변 풍경은 추정한
+        모습이에요.
+      </small>
     </div>
   );
 }

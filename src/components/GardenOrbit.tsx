@@ -7,12 +7,18 @@ import {
   centerOfBed,
   mapGarden,
   normalizeAngle,
-  orbitCamera,
   projectOrbit,
-  viewForBed,
   type OrbitCamera,
   type OrbitItem,
 } from "@/lib/garden-orbit";
+import {
+  bedAngle,
+  bedElevation,
+  frontAngle,
+  frontElevation,
+  loadCampusPhotos,
+  schoolView,
+} from "@/lib/garden-photo-view";
 import { drawCampusFallback } from "@/lib/garden-orbit-fallback";
 import s from "./GardenOrbit.module.css";
 type Choice = { plan: Plan; name: string };
@@ -26,10 +32,12 @@ export function OrbitSurface({
   view,
   items,
   editablePlace,
+  setPerspective,
 }: {
   view: OrbitCamera;
   items: OrbitItem[];
   editablePlace?: number;
+  setPerspective: (enabled: boolean) => void;
 }) {
   const cache = useRef(new Map<number, Promise<HTMLImageElement>>());
   const ref = useRef<HTMLDivElement>(null);
@@ -42,6 +50,7 @@ export function OrbitSurface({
   useEffect(() => {
     const host = ref.current!;
     let ended = false;
+    let photos: ReadonlyMap<string, HTMLImageElement> = new Map();
     let engine: Renderer | undefined;
     const mount = (
       canvas: HTMLCanvasElement,
@@ -56,6 +65,7 @@ export function OrbitSurface({
       canvas.setAttribute("aria-label", "학교 건물과 정원 배치");
       canvas.dataset.mode = mode;
       host.replaceChildren(canvas);
+      setPerspective(mode === "webgl");
       setRenderer(renderer);
     };
     function fallback() {
@@ -76,7 +86,7 @@ export function OrbitSurface({
             if (canvas.width !== v.width) canvas.width = v.width;
             if (canvas.height !== v.height) canvas.height = v.height;
             ctx.clearRect(0, 0, v.width, v.height);
-            drawCampusFallback(ctx, v, materials, images, edit);
+            drawCampusFallback(ctx, v, materials, images, edit, photos);
           },
           setGarden(data, map, place) {
             edit = place;
@@ -102,16 +112,22 @@ export function OrbitSurface({
         fallback();
       }
     };
-    if (!gl) fallback();
-    else {
+    const webglModule = gl
+      ? import("@/lib/garden-webgl").catch(() => null)
+      : null;
+    Promise.all([loadCampusPhotos(), webglModule]).then(([textures, api]) => {
+      if (ended) return;
+      photos = textures;
+      if (!gl || !api || gl.isContextLost() || !photos.has("front"))
+        return fallback();
       canvas.addEventListener("webglcontextlost", lost);
-      import("@/lib/garden-webgl")
-        .then(({ createOrbitRenderer }) => {
-          if (!ended && !gl.isContextLost())
-            mount(canvas, createOrbitRenderer(canvas, gl), "webgl");
-        })
-        .catch(fallback);
-    }
+      try {
+        mount(canvas, api.createOrbitRenderer(canvas, gl, photos), "webgl");
+      } catch {
+        canvas.removeEventListener("webglcontextlost", lost);
+        fallback();
+      }
+    });
     return () => {
       ended = true;
       canvas.removeEventListener("webglcontextlost", lost);
@@ -119,7 +135,7 @@ export function OrbitSurface({
       host.replaceChildren();
       gl?.getExtension("WEBGL_lose_context")?.loseContext();
     };
-  }, []);
+  }, [setPerspective]);
   useEffect(() => {
     if (!renderer) return;
     let cancelled = false;
@@ -173,7 +189,7 @@ export function OrbitSurface({
       />
       {(warning || !renderer || !loaded) && (
         <span className={s.loading} role="status">
-          {warning || "학교 모형을 준비하고 있어요…"}
+          {warning || "학교 사진으로 3D 공간을 준비하고 있어요…"}
         </span>
       )}
     </>
@@ -192,10 +208,11 @@ function Viewer({
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [dimensions, resize] = useState([0, 0]);
-  const [angle, rotate] = useState(initial < 0 ? 30 : viewForBed(initial) + 22);
-  const [pitch, tilt] = useState(
-    initial < 0 ? 40 : initial === 1 || initial > 3 ? 68 : 54,
+  const [perspective, setPerspective] = useState(false);
+  const [angle, rotate] = useState(
+    initial < 0 ? frontAngle : bedAngle(initial),
   );
+  const [pitch, tilt] = useState(initial < 0 ? frontElevation : 46);
   const [zoom, scale] = useState(1);
   const [markers, mark] = useState(true);
   const [focus, focusOn] = useState(-1);
@@ -224,8 +241,8 @@ function Viewer({
   );
   const [w, h] = dimensions;
   const view = useMemo(
-    () => orbitCamera(w, h, angle, pitch, zoom, focus),
-    [w, h, angle, pitch, zoom, focus],
+    () => schoolView(w, h, angle, pitch, zoom, focus, perspective),
+    [w, h, angle, pitch, zoom, focus, perspective],
   );
   useEffect(() => {
     const node = dialog.current!,
@@ -264,8 +281,8 @@ function Viewer({
   function inspect(i: number) {
     focusOn(i);
     scale(1);
-    rotate(i < 0 ? 30 : viewForBed(i));
-    tilt(i < 0 ? 40 : i === 1 || i > 3 ? 80 : 67);
+    rotate(i < 0 ? frontAngle : bedAngle(i));
+    tilt(i < 0 ? frontElevation : bedElevation(i));
   }
   function turn(deg: number) {
     rotate((a) => normalizeAngle(a + deg));
@@ -308,7 +325,7 @@ function Viewer({
               e.preventDefault();
               if (e.key === "ArrowLeft" || e.key === "ArrowRight")
                 turn(e.key === "ArrowLeft" ? -10 : 10);
-              else tilt(limit(pitch + (e.key === "ArrowUp" ? 5 : -5), 20, 85));
+              else tilt(limit(pitch + (e.key === "ArrowUp" ? 5 : -5), 16, 85));
             }}
             onPointerDown={(e) => {
               if (
@@ -353,7 +370,11 @@ function Viewer({
               if (drag.current?.id === e.pointerId) drag.current = null;
             }}
           >
-            <OrbitSurface view={view} items={items} />
+            <OrbitSurface
+              setPerspective={setPerspective}
+              view={view}
+              items={items}
+            />
             {markers &&
               focus === -1 &&
               w > 0 &&
@@ -438,7 +459,7 @@ function Viewer({
               type="button"
               onClick={() => {
                 rotate(0);
-                tilt(focus < 0 ? 39 : 80);
+                tilt(focus < 0 ? 25 : 39);
                 scale(1);
               }}
             >
@@ -448,7 +469,7 @@ function Viewer({
               type="button"
               onClick={() => {
                 rotate(180);
-                tilt(focus < 0 ? 47 : 80);
+                tilt(focus < 0 ? 33 : 41);
                 scale(1);
               }}
             >

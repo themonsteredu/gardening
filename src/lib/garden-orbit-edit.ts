@@ -17,6 +17,8 @@ function usable(view: OrbitCamera, place: number) {
     view.width > 0 &&
     view.height > 0 &&
     view.scale > epsilon &&
+    (view.distance === undefined ||
+      (Number.isFinite(view.distance) && view.distance > epsilon)) &&
     [
       view.width,
       view.height,
@@ -31,16 +33,22 @@ function usable(view: OrbitCamera, place: number) {
   );
 }
 
-// Invert projectOrbit on a horizontal plane. The horizontal basis is orthogonal,
-// even when looking straight along either axis of the campus.
+// Intersect the camera ray with the planting plane. A reciprocal distance
+// of zero gives the parallel projection used by the canvas renderer.
 function unproject(view: OrbitCamera, point: Point, height: number) {
   const a = (view.angle * Math.PI) / 180;
   const e = (view.elevation * Math.PI) / 180;
-  const across = (point.x - view.width / 2) / view.scale;
-  const along =
-    ((point.y - view.height / 2) / view.scale +
-      (height - view.y) * Math.cos(e)) /
-    Math.sin(e);
+  const sin = Math.sin(e),
+    cos = Math.cos(e);
+  const invD = view.distance === undefined ? 0 : 1 / view.distance;
+  const y = (point.y - view.height / 2) / view.scale;
+  const dy = height - view.y;
+  const denominator = sin + y * cos * invD;
+  if (!(denominator > epsilon)) return null; // On or above the horizon.
+  const factor = (sin - dy * invD) / denominator;
+  if (!(factor > 0)) return null;
+  const across = ((point.x - view.width / 2) / view.scale) * factor;
+  const along = (y * (1 - dy * sin * invD) + dy * cos) / denominator;
   return {
     x: view.x - across * Math.cos(a) + along * Math.sin(a),
     z: view.z - across * Math.sin(a) - along * Math.cos(a),
@@ -55,6 +63,7 @@ export function orbitToGarden(
 ): Point | null {
   if (!usable(view, place)) return null;
   const world = unproject(view, point, rootHeight);
+  if (!world) return null;
   const [left, top, right, bottom] = gardenBeds[place];
   const u = (world.x - left) / (right - left);
   const v = (world.z - top) / (bottom - top);
@@ -105,6 +114,7 @@ export function hitOrbitItem(
   if (isGroundPlan(plan) && plan.items.some((p) => !onGround(plan.place, p)))
     return -1;
   const ground = gravel ? unproject(view, point, gravelHeight) : null;
+  if (gravel && !ground) return -1;
   let index = -1,
     bestDepth = -Infinity;
   let nearest = -1,
@@ -117,6 +127,7 @@ export function hitOrbitItem(
       gravel ? gravelHeight : rootHeight,
       item.z,
     );
+    if (!(p.scale > 0) || !Number.isFinite(p.scale)) return;
     const dx = point.x - p.x,
       dy = point.y - p.y;
     const distance = Math.hypot(dx, dy);
@@ -125,7 +136,7 @@ export function hitOrbitItem(
       nearestDistance = distance;
     }
     const anchor = groundAnchor(item.kind);
-    const side = item.size * view.scale;
+    const side = item.size * p.scale;
     if (!(side > 0) || !Number.isFinite(anchor)) return;
     let inside: boolean;
     if (ground) {
