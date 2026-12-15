@@ -28,8 +28,12 @@ export async function POST(req: Request) {
   try {
     const { project } = await (await readSchoolClass(code)).json();
     const photo = project?.campusModel?.frontPhoto;
-    const zone=project?.zones?.[d.place];
-    if(project?.zones&&(!zone||(["x","y","w","h"] as const).some(k=>zone[k]!==d[k])))return error("선생님이 정한 구역을 확인해 주세요.",400);
+    const zone = project?.zones?.[d.place];
+    if (
+      project?.zones &&
+      (!zone || (["x", "y", "w", "h"] as const).some((k) => zone[k] !== d[k]))
+    )
+      return error("선생님이 정한 구역을 확인해 주세요.", 400);
     if (project?.status !== "open" || !photo)
       return error("선생님이 등록한 수업 사진이 필요해요.", 403);
     if ((usage.get(id) ?? 0) >= 2 || (usage.get(code) ?? 0) >= 60)
@@ -48,14 +52,69 @@ export async function POST(req: Request) {
       top = Math.floor(d.y * H),
       width = Math.floor(d.w * W),
       height = Math.floor(d.h * H);
+    // Preserve perspective by showing the model the surroundings at the original aspect ratio.
+    const side = Math.max(
+      width,
+      height,
+      Math.min(Math.max(W, H), Math.round(Math.max(width, height) * 1.9)),
+    );
+    const origin = (pos: number, length: number, extent: number) =>
+      Math.max(
+        Math.min(0, extent - side),
+        Math.min(
+          Math.max(0, extent - side),
+          Math.round(pos + (length - side) / 2),
+        ),
+      );
+    const ox = origin(left, width, W),
+      oy = origin(top, height, H);
+    const px = left - ox,
+      py = top - oy;
     const crop = await sharp(original.data)
-      .extract({ left, top, width, height })
-      .resize(1024, 1024, { fit: "fill" })
+      .extract({
+        left: Math.max(0, ox),
+        top: Math.max(0, oy),
+        width: Math.min(W, side),
+        height: Math.min(H, side),
+      })
+      .extend({
+        left: Math.max(0, -ox),
+        top: Math.max(0, -oy),
+        right: Math.max(0, ox + side - W),
+        bottom: Math.max(0, oy + side - H),
+        extendWith: "copy",
+      })
       .png()
       .toBuffer();
+    const scale = 1024 / side;
+    const context = await sharp(crop).resize(1024, 1024).png().toBuffer();
+    const mask = await sharp({
+      create: {
+        width: side,
+        height: side,
+        channels: 4,
+        background: "#ffffffff",
+      },
+    })
+      .composite([
+        {
+          input: {
+            create: { width, height, channels: 4, background: "#ffffffff" },
+          },
+          left: px,
+          top: py,
+          blend: "dest-out",
+        },
+      ])
+      .png()
+      .toBuffer();
+    const maskFile = await sharp(mask).resize(1024, 1024).png().toBuffer();
     const layers = [];
     for (const item of d.items) {
-      const side = Math.round(item.size * 1024);
+      const side = Math.max(
+        1,
+        Math.round(item.size * Math.min(width, height) * scale),
+      );
       const icon = await sharp(
         path.join(process.cwd(), "public", asset(item.kind)),
       )
@@ -64,12 +123,17 @@ export async function POST(req: Request) {
         .toBuffer();
       layers.push({
         input: icon,
-        left: Math.round(item.x * 1024 - side / 2),
-        top: Math.round(item.y * 1024 - side / 2),
+        left: Math.round((px + item.x * width) * scale - side / 2),
+        top: Math.round((py + item.y * height) * scale - side / 2),
       });
     }
-    const input = await sharp(crop).composite(layers).png().toBuffer();
+    const input = await sharp(context).composite(layers).png().toBuffer();
     const form = new FormData();
+    form.set(
+      "mask",
+      new Blob([new Uint8Array(maskFile)], { type: "image/png" }),
+      "mask.png",
+    );
     form.set("model", "gpt-image-2");
     form.set("quality", "low");
     form.set("size", "1024x1024");
@@ -80,7 +144,7 @@ export async function POST(req: Request) {
     );
     form.set(
       "prompt",
-      "Photoreal school garden. Blend the pasted plants and props into the original scene, preserving their locations, buildings, paths and perspective. No people, text or extra structures. Theme " +
+      "Keep this EXACT aerial photograph and camera distance. Only add a small planted bed on the existing ground in the transparent mask. Do not add any buildings or change the ground beyond the plants. Blend the pasted plants and props into the original scene, preserving their locations, buildings, paths and perspective. No people, text or extra structures. Theme " +
         moods[d.mood] +
         ". Layout in percent from top left: " +
         d.items
@@ -88,9 +152,9 @@ export async function POST(req: Request) {
             (i) =>
               palette[i.kind][2] +
               " " +
-              Math.round(i.x * 100) +
+              Math.round(((px + i.x * width) * 100) / side) +
               "," +
-              Math.round(i.y * 100),
+              Math.round(((py + i.y * height) * 100) / side),
           )
           .join("; "),
     );
@@ -103,18 +167,42 @@ export async function POST(req: Request) {
     const body = await res.json();
     if (!res.ok) {
       const failure = body.error?.code;
-      const message = res.status === 401 ? "AI 인증에 실패했어요. 선생님께 알려 주세요."
-        : failure === "insufficient_quota" || failure === "billing_hard_limit_reached" ? "AI 사용 한도와 결제 설정을 확인해 주세요."
-        : res.status === 403 || failure === "model_not_found" ? "AI 이미지 모델 사용 권한을 확인해 주세요."
-        : res.status === 429 ? "AI 요청이 몰렸어요. 잠시 후 다시 시도하세요."
-        : "AI 서비스에서 시안을 만들지 못했어요. 응답 " + res.status;
+      const message =
+        res.status === 401
+          ? "AI 인증에 실패했어요. 선생님께 알려 주세요."
+          : failure === "insufficient_quota" ||
+              failure === "billing_hard_limit_reached"
+            ? "AI 사용 한도와 결제 설정을 확인해 주세요."
+            : res.status === 403 || failure === "model_not_found"
+              ? "AI 이미지 모델 사용 권한을 확인해 주세요."
+              : res.status === 429
+                ? "AI 요청이 몰렸어요. 잠시 후 다시 시도하세요."
+                : "AI 서비스에서 시안을 만들지 못했어요. 응답 " + res.status;
       for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 1) - 1);
       return error(message, 503);
     }
     const output = body.data?.[0]?.b64_json;
     if (!output) throw Error();
-    const patch = await sharp(Buffer.from(output, "base64"))
-      .resize(width, height, { fit: "fill" })
+    const edge = Math.max(1, Math.min(width, height) * 0.16);
+    const alpha = Buffer.alloc(width * height);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const weight = Math.min(
+          1,
+          Math.min(x, y, width - 1 - x, height - 1 - y) / edge,
+        );
+        alpha[y * width + x] = Math.round(
+          255 * weight * weight * (3 - 2 * weight),
+        );
+      }
+    const square = await sharp(Buffer.from(output, "base64"))
+      .resize(side, side)
+      .png()
+      .toBuffer();
+    const patch = await sharp(square)
+      .extract({ left: px, top: py, width, height })
+      .removeAlpha()
+      .joinChannel(alpha, { raw: { width, height, channels: 1 } })
       .png()
       .toBuffer();
     const result = await sharp(original.data)
@@ -136,4 +224,3 @@ export async function POST(req: Request) {
     );
   }
 }
-

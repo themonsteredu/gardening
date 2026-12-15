@@ -360,7 +360,7 @@ export default function Florist({
             <p>
               {shared
                 ? "정원은 구역마다 5명이에요. 꾸미기를 시작하면 담당 구역이 확정돼요."
-                : "연습 모드 · 사진 위에서 A~F 중 한 곳을 골라 보세요."}
+                : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
             </p>
           )}
           {editing && (
@@ -491,8 +491,8 @@ export default function Florist({
               {canAI ? (
                 <>
                   <p>
-                    선택한 사진 구역과 배치 정보가 이미지 생성 서비스로
-                    전송돼요. 사람이 없는 구역을 사용하세요.
+                    선택 구역과 주변 풍경, 재료 배치가 이미지 생성 서비스로
+                    전송돼요. 사람이 없는 사진을 사용하세요.
                   </p>
                   <button disabled={busy || count >= 2} onClick={renderAI}>
                     {busy
