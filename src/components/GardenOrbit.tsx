@@ -205,6 +205,17 @@ function Viewer({
     const node = dialog.current!,
       area = stage.current!;
     node.showModal();
+    // Let the pointer handler own the orbit gesture. A browser fling after a
+    // fast turn can consume the first tap on a nearby control.
+    const startOrbit = (event: TouchEvent) => {
+      if (
+        event.cancelable &&
+        event.target instanceof Element &&
+        !event.target.closest("button")
+      )
+        event.preventDefault();
+    };
+    area.addEventListener("touchstart", startOrbit, { passive: false });
     const original = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const measure = () => {
@@ -218,6 +229,7 @@ function Viewer({
     const observer = new ResizeObserver(measure);
     observer.observe(area);
     return () => {
+      area.removeEventListener("touchstart", startOrbit);
       observer.disconnect();
       document.body.style.overflow = original;
       node.close();
