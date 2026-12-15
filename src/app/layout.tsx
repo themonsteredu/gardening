@@ -25,9 +25,9 @@ const sCoreDream = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "가드닝 커리어 랩 | 조경전문가 직업체험",
+  title: "MOAKIT SCHOOL+ | 플로리스트 직업체험",
   description:
-    "실제 학교 공간을 설계하고 미니 조경 작품까지 만드는 조경전문가 직업체험 웹앱",
+    "학교 사진에서 공간을 고르고 직접 꾸민 정원을 테라리움으로 만드는 진로체험",
 };
 
 export default function RootLayout({

@@ -1,0 +1,125 @@
+import sharp from "sharp";
+import path from "node:path";
+import { z } from "zod";
+import { readSchoolClass } from "@/lib/school-class-server";
+import { asset, design, moods, palette } from "@/lib/florist";
+
+export const maxDuration = 120;
+const schema = z.object({
+  code: z.string().regex(/^[A-Z0-9]{6,10}$/),
+  session: z.string().uuid(),
+  plan: design,
+});
+const usage = new Map<string, number>();
+const error = (message: string, status = 400) =>
+  Response.json({ error: message }, { status });
+export async function POST(req: Request) {
+  const key = process.env.OPENAI_API_KEY;
+  if (!key)
+    return error("AI 연결 전이에요. 직접 꾸민 설계로 계속할 수 있어요.", 503);
+  if (Number(req.headers.get("content-length")) > 12000)
+    return error("설계가 너무 커요.");
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success || !parsed.data.plan.items.length)
+    return error("정원에 재료를 놓아 주세요.");
+  const { code, session, plan: d } = parsed.data;
+  const id = code + ":" + session;
+  let reserved = false;
+  try {
+    const { project } = await (await readSchoolClass(code)).json();
+    const photo = project?.campusModel?.frontPhoto;
+    if (project?.status !== "open" || !photo)
+      return error("선생님이 등록한 수업 사진이 필요해요.", 403);
+    if ((usage.get(id) ?? 0) >= 2 || (usage.get(code) ?? 0) >= 60)
+      return error("오늘의 AI 시안을 모두 사용했어요.", 429);
+    for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 0) + 1);
+    reserved = true;
+    const original = await sharp(Buffer.from(photo.split(",")[1], "base64"), {
+      limitInputPixels: 24000000,
+    })
+      .rotate()
+      .resize(1500, 1200, { fit: "inside", withoutEnlargement: true })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    const { width: W, height: H } = original.info;
+    const left = Math.floor(d.x * W),
+      top = Math.floor(d.y * H),
+      width = Math.floor(d.w * W),
+      height = Math.floor(d.h * H);
+    const crop = await sharp(original.data)
+      .extract({ left, top, width, height })
+      .resize(1024, 1024, { fit: "fill" })
+      .png()
+      .toBuffer();
+    const layers = [];
+    for (const item of d.items) {
+      const side = Math.round(item.size * 1024);
+      const icon = await sharp(
+        path.join(process.cwd(), "public", asset(item.kind)),
+      )
+        .resize(side, side, { fit: "contain", background: "#00000000" })
+        .png()
+        .toBuffer();
+      layers.push({
+        input: icon,
+        left: Math.round(item.x * 1024 - side / 2),
+        top: Math.round(item.y * 1024 - side / 2),
+      });
+    }
+    const input = await sharp(crop).composite(layers).png().toBuffer();
+    const form = new FormData();
+    form.set("model", "gpt-image-1");
+    form.set("quality", "low");
+    form.set("size", "1024x1024");
+    form.set(
+      "image",
+      new Blob([new Uint8Array(input)], { type: "image/png" }),
+      "garden.png",
+    );
+    form.set(
+      "prompt",
+      "Photoreal school garden. Blend the pasted plants and props into the original scene, preserving their locations, buildings, paths and perspective. No people, text or extra structures. Theme " +
+        moods[d.mood] +
+        ". Layout in percent from top left: " +
+        d.items
+          .map(
+            (i) =>
+              palette[i.kind][2] +
+              " " +
+              Math.round(i.x * 100) +
+              "," +
+              Math.round(i.y * 100),
+          )
+          .join("; "),
+    );
+    const res = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key },
+      body: form,
+      signal: AbortSignal.timeout(95000),
+    });
+    const output = (await res.json()).data?.[0]?.b64_json;
+    if (!res.ok || !output) throw Error();
+    const patch = await sharp(Buffer.from(output, "base64"))
+      .resize(width, height, { fit: "fill" })
+      .png()
+      .toBuffer();
+    const result = await sharp(original.data)
+      .composite([{ input: patch, left, top }])
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    return new Response(new Uint8Array(result), {
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  } catch {
+    if (reserved)
+      for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 1) - 1);
+    return error(
+      "시안을 만들지 못했어요. 다시 시도하거나 내 설계로 진행하세요.",
+      503,
+    );
+  }
+}

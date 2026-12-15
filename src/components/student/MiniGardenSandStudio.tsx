@@ -148,7 +148,7 @@ function MiniGardenSandWorkspace({ kit, nickname, sessionId, onBack, onContinue 
   return (
     <main className="student-sand-page">
       <header className="student-pot-heading">
-        <div><button type="button" onClick={onBack}>← 투명화분 확인</button><p className="eyebrow">STEP 12 · SAND LAYERS</p><h1>색모래 층을 설계하세요.</h1><p>실제로 제공되는 재료를 아래에서 위 순서로 쌓고, 투명 옆면에서 높이를 확인합니다.</p></div>
+        <div><button type="button" onClick={onBack}>← 설계로 돌아가기</button><p className="eyebrow">STEP 12 · SAND LAYERS</p><h1>색모래 층을 설계하세요.</h1><p>실제로 제공되는 재료를 아래에서 위 순서로 쌓고, 투명 옆면에서 높이를 확인합니다.</p></div>
         <div><span>{nickname} 설계자</span><strong>{kit.name}</strong><small>층 재료 {layerMaterials.length}종 · 자동 저장</small></div>
       </header>
 

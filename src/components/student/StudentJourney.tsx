@@ -1,5 +1,6 @@
 "use client";
 
+import Florist from "./Florist";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { SampleSchool3DStudio } from "@/components/student/SampleSchool3DStudio";
@@ -33,6 +34,7 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
     },
     project: DEMO_PROJECT,
   }), [sessionId]);
+  const [mode,modeTo]=useState<"photo"|"legacy"|"kit">("photo");
   const [view, setView] = useState<"design" | "intention" | "gallery" | "miniPot" | "sandLayers" | "objectPlacement" | "makingPlan" | "finalComparison">("design");
   const studentStorageKey = getStudentSessionStorageKey(sessionId);
   const sessionContext = useBrowserStorageValue(
@@ -78,12 +80,14 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
     writeBrowserStorage("local", MINI_GARDEN_KITS_STORAGE_KEY, JSON.stringify(nextKits));
   }, [project.miniGardenKitId]);
 
+  if (mode==="photo") return <Florist key={project.id+sessionId} project={project} session={sessionId} nickname={context.session.nickname}
+    legacy={()=>{modeTo("legacy");setView("design")}} next={()=>{modeTo("kit");setView("sandLayers")}} />;
   return (
     <div className="studio-shell">
       <header className="studio-header studio-header--simple">
         <Link className="brand brand--light" href="/">
           <span className="brand-mark" aria-hidden="true"><span /><span /></span>
-          <span><strong>조경전문가</strong><small>직업체험</small></span>
+          <span><strong>{mode==="kit"?"플로리스트":"조경전문가"}</strong><small>직업체험</small></span>
         </Link>
         <div className="studio-project-name">
           <small>{project.schoolName} · {project.className}</small>
@@ -95,9 +99,10 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
         </div>
       </header>
 
+      <button className="button button--quiet" onClick={()=>modeTo("photo")}>← SCHOOL+ 공간 선택</button>
       <div className="studio-progress studio-progress--simple" aria-label="체험 진행 단계">
         <div className="progress-steps">
-          {["학교조경", "친구작품", "꽃꾸미기", "완성"].map((label, index) => (
+          {(mode==="kit"?["공간 선택", "정원 설계", "테라리움", "완성"]:["학교조경", "친구작품", "꽃꾸미기", "완성"]).map((label, index) => (
             <div className={journeyStep === index ? "is-current" : journeyStep > index ? "is-done" : ""} key={label}>
               <span>{index + 1}</span><small>{label}</small>
             </div>
@@ -141,7 +146,7 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
           project={project}
           nickname={context.session.nickname}
           sessionId={context.session.id}
-          onBack={() => setView("miniPot")}
+          onBack={() => mode==="kit"?modeTo("photo"):setView("miniPot")}
           onContinue={() => setView("objectPlacement")}
         />
       ) : view === "objectPlacement" ? (
