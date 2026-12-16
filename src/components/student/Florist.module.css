@@ -31,9 +31,25 @@
   font-weight: 800;
   color: #00664d;
 }
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 18px;
+}
+.wrap .heading select {
+  width: auto;
+  max-width: 100%;
+  min-height: 42px;
+  margin: 0;
+  font-weight: 600;
+  padding: 6px 10px;
+}
 .wrap h1 {
   font-size: clamp(23px, 3vw, 36px);
-  margin: 0 0 20px;
+  margin: 0;
   letter-spacing: -0.045em;
 }
 .grid {
@@ -167,7 +183,7 @@
 }
 @media (max-width: 760px) {
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
   .steps span {
@@ -259,12 +275,9 @@
   z-index: 2;
   pointer-events: none;
 }
-.wrap button.enter,
-.wrap button.backTo {
+.wrap button.enter {
   width: 100%;
   font-weight: 650;
-}
-.wrap button.enter {
   background: #005f49;
   color: #fff;
   min-height: 48px;
@@ -272,9 +285,6 @@
 }
 .wrap button.enter:enabled:hover {
   background: #003d32;
-}
-.wrap button.backTo {
-  margin-top: 8px;
 }
 .wrap .micro,
 .wrap .sourceInfo {
@@ -303,8 +313,16 @@
     padding: 7px 2px;
   }
   .wrap h1 {
-    font-size: 28px;
-    margin-bottom: 14px;
+    font-size: 27px;
+  }
+  .heading {
+    margin-bottom: 10px;
+  }
+  .grid {
+    gap: 16px;
+  }
+  .grid aside {
+    padding: 14px;
   }
 }
 @media (max-width: 760px) {
@@ -330,7 +348,13 @@
   .wrap h1 {
     font-size: 21px;
     line-height: 1.4;
-    margin-bottom: 12px;
+  }
+  .heading {
+    margin-bottom: 10px;
+  }
+  .wrap .heading select {
+    min-height: 40px;
+    font-size: 14px;
   }
 }
 .steps small {
@@ -362,16 +386,12 @@
   .top button {
     margin-left: auto;
   }
+  .wrap .heading select {
+    width: 100%;
+  }
   .wrap h1 {
     font-size: clamp(18px, 5.4vw, 22px);
   }
-}
-.guideOverlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
 }
 .paletteTitle,
 .placeHint,
@@ -416,11 +436,6 @@
 .placeHint p {
   margin-top: 4px;
   flex: 1;
-}
-.placeHint button {
-  font-size: 14px;
-  min-height: 40px;
-  padding: 6px 12px;
 }
 .brush {
   display: grid;
@@ -490,7 +505,7 @@
   display: block;
   margin: 0;
   min-width: 0;
-  min-height: 29px;
+  min-height: 32px;
   touch-action: none;
 }
 .adjust output {
@@ -559,12 +574,6 @@
   padding: 12px;
   color: #1a503b;
 }
-.wrap .top button.legacy {
-  font-size: 14px;
-  border-color: transparent;
-  color: #52665b;
-  padding-inline: 4px;
-}
 .actions {
   margin-top: 14px;
 }
@@ -583,7 +592,7 @@
     justify-self: end;
   }
   .wrap .adjust button {
-    min-height: 32px;
+    min-height: 39px;
   }
   .wrap .top {
     gap: 7px;
@@ -610,14 +619,11 @@
     justify-self: end;
   }
   .wrap .adjust button {
-    min-height: 33px;
+    min-height: 39px;
     padding: 6px 10px;
   }
   .top button {
     margin-left: 0;
-  }
-  .wrap .top button.legacy {
-    font-size: 13px;
   }
   .top > span {
     flex: 1;
@@ -642,18 +648,11 @@
     width: auto;
     flex: 1;
   }
-  .top button.legacy {
-    order: 4;
-  }
   .top {
     gap: 2px 8px;
   }
   .top > a b {
     font-size: 13px;
-  }
-  .wrap .top .legacy {
-    min-height: 30px;
-    padding: 0;
   }
   .wrap .steps {
     margin: 5px 0 10px;
@@ -690,48 +689,58 @@
     padding-inline: 6px;
   }
 }
-.grid > div {
+.grid > div,
+.grid > aside {
   min-width: 0;
 }
-.wrap .top .orbitEntry,
-.wrap .switchView button[aria-pressed="true"] {
-  background: #075845;
-  color: white;
-  border-color: #075845;
-  font-weight: 700;
-  box-shadow: none;
+.overview {
+  margin-top: 10px;
 }
-.switchView {
-  display: flex;
-  gap: 3px;
-  border: 1px solid #d1dfd7;
-  background: #eaf1ec;
-  padding: 3px;
-  border-radius: 12px;
+.wrap .overview button {
+  width: 100%;
+  color: #145744;
+  border-color: #bad2c8;
+  background: #f2f8f5;
 }
-.wrap .switchView button {
-  padding: 7px 12px;
-  min-height: 36px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  font-size: 14px;
+.wrap .overview button:hover {
+  background: #e3efe9;
 }
-@media (max-width: 980px) {
-  .wrap .switchView button {
-    padding-inline: 8px;
+@media (max-height: 790px) and (min-width: 761px) {
+  .steps {
+    margin: 8px 0;
+  }
+  .steps span {
+    padding-block: 5px;
+    font-size: 14px;
+  }
+  .grid aside {
+    padding: 12px;
+  }
+  .categories,
+  .actions {
+    margin-top: 9px;
+  }
+  .choices {
+    margin: 8px 0;
+  }
+  .choices button {
+    padding: 4px;
+    font-size: 14px;
+  }
+  .choices i {
+    width: 32px;
+    height: 32px;
+  }
+  .wrap .adjust {
+    padding: 7px 10px;
+    gap: 9px;
+    margin-top: 7px;
+  }
+  .wrap .aiHint {
+    padding-top: 8px;
+    margin-top: 10px;
   }
 }
-@media (max-width: 540px) {
-  .top .switchView {
-    order: 5;
-    flex: 1 1 100%;
-  }
-  .wrap .switchView button {
-    flex: 1;
-  }
-}
-
 .wrap .choices .dragChoice {
   touch-action: none;
   user-select: none;
@@ -754,13 +763,10 @@
   filter: drop-shadow(0 4px 4px #173c3359);
 }
 
-.teamPanel,
-.views {
+.teamPanel {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.teamPanel {
   justify-content: space-between;
   padding: 12px 16px;
   margin-bottom: 16px;
@@ -818,10 +824,6 @@
   margin-top: 24px;
   scroll-margin-top: 14px;
 }
-.views {
-  flex-wrap: wrap;
-  gap: 6px;
-}
 @media (max-width: 760px) {
   .teamPanel {
     align-items: stretch;
@@ -843,22 +845,9 @@
     font-size: 14px;
   }
 }
-@media (max-width: 540px) {
-  .top .views {
-    order: 5;
-    width: 100%;
-  }
-  .top .views .switchView {
-    order: 0;
-    flex: 1 auto;
-  }
-  .top .switchView button {
-    padding-inline: 6px;
-  }
-}
 @media print {
   .compareTeams,
-  .views {
+  .heading select {
     display: none;
   }
 }

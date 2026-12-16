@@ -311,7 +311,7 @@ export function TeacherDashboard() {
 
             <div className="drawer-note">
               {isBongsunSchool(form.schoolName)
-                ? "학생은 봉선중학교 본관 앞과 수업용 뒤뜰을 오가며 정원을 꾸밉니다."
+                ? "학생은 봉선중학교의 여섯 공간을 360°로 둘러보고 한 곳을 골라 정원을 꾸밉니다."
                 : "학생은 학교명이 표시된 기본 3D 캠퍼스에서 조경을 시작합니다."}
             </div>
             <div className="drawer-actions">
@@ -352,24 +352,31 @@ function SetupPanel({
     <section className="dashboard-content dashboard-content--setup">
       <div className="teacher-simple-setup">
         <header>
-          <div><h2>{project.sharedClass ? "학생 입장" : "3D 학교 준비"}</h2><p>{project.sharedClass ? project.schoolName + " · " + project.className : "출강할 학교의 본관 모형을 만들고 반별 수업을 열 수 있어요."}</p></div>
+          <div>
+            <h2>{project.sharedClass ? "학생 입장" : isBongsun ? "학교 정원 수업 준비" : "3D 학교 준비"}</h2>
+            <p>{project.sharedClass
+              ? project.schoolName + " · " + project.className
+              : isBongsun
+                ? "학생 화면에서 본관 앞 계단부터 여섯 곳을 둘러보세요."
+                : "출강할 학교의 본관 모형을 만들고 반별 수업을 열 수 있어요."}</p>
+          </div>
           <span className="is-ready">준비됨</span>
         </header>
         {project.sharedClass ? <ClassJoinShare code={project.classCode} /> : <div className="teacher-sample-campus">
           <div className="teacher-sample-campus__mark"><span /><span /><span /></div>
           <div>
-            <small>{isBongsun ? "본관 정면 사진 기반" : "기본 실습 공간"}</small>
-            <strong>{project.schoolName} {isBongsun ? "본관 주변" : "3D 캠퍼스"}</strong>
-            <p>{isBongsun ? "본관 앞은 학교 전경 사진을 참고했고, 뒤뜰은 수업용 예시 공간이에요." : "본관 · 별관 · 운동장 · 중앙정원 · 보행로"}</p>
+            <small>{isBongsun ? "학교 전경 사진 기반" : "기본 실습 공간"}</small>
+            <strong>{project.schoolName} {isBongsun ? "360° 사진" : "3D 캠퍼스"}</strong>
+            <p>{isBongsun ? "사진을 좌우로 끌어 둘러보세요. AI로 만든 풍경은 실제 학교와 다를 수 있어요." : "본관 · 별관 · 운동장 · 중앙정원 · 보행로"}</p>
           </div>
           {isBongsun ? (
-            <ul><li>정면 보기</li><li>좌우 회전</li></ul>
+            <ul><li>여섯 구역</li><li>정원 꾸미기</li></ul>
           ) : (
             <ul><li>항공샷</li><li>360° 입체</li><li>학생 시점</li></ul>
           )}
         </div>}
         <div className="teacher-simple-actions">
-          {!project.sharedClass && <Link className="button button--quiet" href="/preview/bongsun">봉선중 본관 미리보기</Link>}
+          {!project.sharedClass && <Link className="button button--quiet" href="/student/bongsun-tour?zone=A">봉선중 360° 사진 둘러보기</Link>}
           <Link className="button button--quiet" href="/teacher/mini-garden-kit">{hasKit ? "오늘의 재료 바꾸기" : "오늘의 재료 준비"}</Link>
           {!project.sharedClass && <>
             <button className="button button--quiet" type="button" onClick={onEdit}>수업 기본 정보 편집</button>

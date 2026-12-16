@@ -1,10 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { OrbitEditor, type OrbitTools } from "./OrbitEditor";
 import { GardenOrbit } from "@/components/GardenOrbit";
 import { TeamGardens } from "@/components/TeamGardens";
-import { PhotoReview } from "@/components/PhotoSphere";
+import {
+  PhotoSphere,
+  PhotoReview,
+  type PhotoMemory,
+} from "@/components/PhotoSphere";
 import { GardenColors } from "./GardenColors";
 import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
 import { CampusWalk, PlantedItems } from "@/components/CampusWalk";
@@ -14,10 +17,7 @@ import {
   tourZones,
   expandPlan,
   groundFrame,
-  groundPath,
   groundAsset,
-  groundSize,
-  moveOnGround,
   onGround,
 } from "@/lib/campus-tour";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
@@ -70,7 +70,7 @@ function useGardenViews(
   seats: Seat[],
   team: number | undefined,
   shared: boolean,
-  in3D: boolean,
+  panorama: boolean,
   key: string,
   place: number,
 ) {
@@ -79,30 +79,32 @@ function useGardenViews(
     [seats, team],
   );
   const otherBeds = useMemo(() => {
-    if (!in3D) return [];
+    if (!panorama) return [];
     if (shared)
       return teamMembers.flatMap((seat) =>
-        seat.plan && !seat.mine ? [seat.plan] : [],
+        seat.plan?.items.length && !seat.mine && seat.plan.place !== place
+          ? [{ name: seat.nickname, plan: seat.plan }]
+          : [],
       );
     return tourNames.flatMap((_, i) => {
       if (i === place) return [];
       const saved = restore(key + ":bed:" + i);
-      return saved.place === i && saved.items.length ? [saved] : [];
+      return saved.place === i && saved.items.length
+        ? [{ name: tourNames[i], plan: expandPlan(saved) }]
+        : [];
     });
-  }, [in3D, shared, teamMembers, key, place]);
+  }, [panorama, shared, teamMembers, key, place]);
   return { teamMembers, otherBeds };
 }
 export default function Florist({
   project,
   session,
   nickname,
-  legacy,
   next,
 }: {
   project: SchoolProject;
   session: string;
   nickname: string;
-  legacy: () => void;
   next: () => void;
 }) {
   const source = project.campusModel?.frontPhoto;
@@ -137,10 +139,11 @@ export default function Florist({
     ? sceneUrl(d.place)
     : source || "/assets/schools/bongsun/front-reference.jpg";
   const [step, go] = useState(0);
-  const [three, showThree] = useState(true);
-  const [wide, startWide] = useState(false);
   const [rotateOnly, setRotateOnly] = useState(false);
-  const in3D = tour && step === 1 && three;
+  const panorama = tour && step === 1;
+  const cameraRef = useRef<PhotoMemory | null>(null);
+  const initialAngle =
+    preview >= 0 && explore === preview ? Number(query.get("angle")) : 0;
   const [active, select] = useState(-1);
   const [kind, pick] = useState(tour ? 2 : 0);
   const [busy, wait] = useState(false);
@@ -157,14 +160,15 @@ export default function Florist({
   const [category, categoryTo] = useState(tour ? 0 : 1);
   const [width, setWidth] = useState(0.14);
   const [erase, eraser] = useState(false);
-  const [guides, showGuides] = useState(false);
   const drag = useRef<{
     index: number;
     offset: Point;
     id: number;
     trail?: GardenItem[];
   } | null>(null);
-  const orbit = useRef<OrbitTools>(null);
+  const orbit = useRef<{
+    drop: (kind: number, point: { clientX: number; clientY: number }) => void;
+  }>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const transfer = useRef<{
     pointer: number;
@@ -177,7 +181,7 @@ export default function Florist({
     e: PointerEvent<HTMLButtonElement>,
     material: number,
   ) {
-    if (!in3D || busy || !e.isPrimary || e.button !== 0) return;
+    if (!panorama || busy || !e.isPrimary || e.button !== 0) return;
     skipClick.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
     transfer.current = {
@@ -317,7 +321,7 @@ export default function Florist({
     room.seats,
     team,
     shared,
-    in3D,
+    panorama,
     key,
     d.place,
   );
@@ -348,29 +352,7 @@ export default function Florist({
             : [],
     });
   }
-  function startOrbit() {
-    if (busy || needsTeam) return;
-    if (step === 0) {
-      const target = explore >= 0 ? explore : (taken ?? d.place);
-      if (shared && explore < 0 && taken === undefined) {
-        visit(zones.findIndex((_, i) => !unavailable(i)));
-        note("먼저 꾸밀 구역을 골라 주세요.");
-        return;
-      }
-      if (unavailable(target)) return;
-      visit(target);
-      void proceed(target, !shared && explore < 0);
-      return;
-    }
-    toggle(false);
-    showThree(true);
-    startWide(false);
-    setRotateOnly(false);
-    note("");
-    go(1);
-    window.scrollTo({ top: 0, behavior: "instant" });
-  }
-  async function proceed(target?: number, overview = false) {
+  async function proceed(target?: number) {
     const nextPlace = step === 0 ? (target ?? selection) : d.place;
     if (step === 3) {
       openKit();
@@ -406,11 +388,8 @@ export default function Florist({
       ) {
         update(tour ? expandPlan(mine.plan) : mine.plan);
       } else if (nextPlace !== d.place) choose(nextPlace);
-      showThree(true);
-      startWide(overview);
       setRotateOnly(false);
       eraser(false);
-      showGuides(false);
       select(-1);
       setMissing(false);
     }
@@ -419,7 +398,7 @@ export default function Florist({
     go(step + 1);
   }
   function place(e: PointerEvent<HTMLDivElement>, start: boolean) {
-    if (step !== 1 || busy || !e.isPrimary || e.button > 0) return;
+    if (tour || step !== 1 || busy || !e.isPrimary || e.button > 0) return;
     const p = point(e);
     const frame = e.currentTarget;
     const gesture = drag.current;
@@ -432,8 +411,7 @@ export default function Florist({
         const gravel = d.items.findLastIndex(
           (t) =>
             isGravel(t.kind) &&
-            Math.hypot((t.x - p.x) * aspect, t.y - p.y) <
-              (tour ? groundSize(t) : t.size) * 0.55,
+            Math.hypot((t.x - p.x) * aspect, t.y - p.y) < t.size * 0.55,
         );
         if (gravel < 0) {
           note("지울 자갈길 위를 눌러 주세요.");
@@ -460,16 +438,11 @@ export default function Florist({
         kind,
         size: painting ? width : defaultSize(kind),
       };
-      if (!tour && !painting)
+      if (!painting)
         while (!fits(zones[d.place], item) && item.size > 0.1)
           item.size = Math.max(0.1, item.size - 0.03);
       if (!allowed(d.place, item)) {
-        if (tour) showGuides(true);
-        note(
-          tour
-            ? "건물 아래쪽의 흙이나 보도 위를 눌러 주세요."
-            : "화단 안쪽을 눌러 주세요.",
-        );
+        note("화단 안쪽을 눌러 주세요.");
         return;
       }
       frame.setPointerCapture(e.pointerId);
@@ -498,7 +471,7 @@ export default function Florist({
       const prev = items[items.length - 1];
       const ratio = frame.clientWidth / frame.clientHeight;
       const length = Math.hypot((p.x - prev.x) * ratio, p.y - prev.y);
-      const spacing = (tour ? groundSize(prev) : prev.size) * 0.21;
+      const spacing = prev.size * 0.21;
       if (length < spacing) return;
       const more: GardenItem[] = [];
       const steps = Math.floor(length / spacing);
@@ -519,10 +492,9 @@ export default function Florist({
       return;
     }
     const pos = { x: p.x - gesture.offset.x, y: p.y - gesture.offset.y };
-    const moved = tour ? moveOnGround(d.place, pos) : pos;
     update({
       items: d.items.map((v, i) =>
-        i === gesture.index ? { ...v, ...moved } : v,
+        i === gesture.index ? { ...v, ...pos } : v,
       ),
     });
   }
@@ -645,16 +617,18 @@ export default function Florist({
           <strong>
             {team + 1}모둠 · {letters[taken]} {zones[taken].name}
           </strong>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              visit(taken);
-              void proceed(taken);
-            }}
-          >
-            내 구역 이어서 꾸미기　→
-          </button>
+          {!tour && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                visit(taken);
+                void proceed(taken);
+              }}
+            >
+              내 구역 이어서 꾸미기　→
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -698,9 +672,21 @@ export default function Florist({
     <button type="button" className={s.enter} disabled>
       먼저 내 모둠을 골라요
     </button>
+  ) : taken !== undefined ? (
+    <button
+      type="button"
+      className={s.enter}
+      disabled={busy}
+      onClick={() => {
+        visit(taken);
+        void proceed(taken);
+      }}
+    >
+      {busy ? "입장 중…" : "내 구역 이어서 꾸미기　→"}
+    </button>
   ) : explore < 0 ? (
-    <button type="button" className={s.enter} onClick={() => visit(taken ?? 0)}>
-      {taken === undefined ? "앞쪽부터 둘러보기　→" : "내 구역으로 돌아가기"}
+    <button type="button" className={s.enter} onClick={() => visit(0)}>
+      앞쪽부터 둘러보기　→
     </button>
   ) : (
     <button
@@ -711,11 +697,9 @@ export default function Florist({
     >
       {busy
         ? "입장 중…"
-        : taken !== undefined && taken !== explore
-          ? letters[taken] + " 구역에서 이어서 꾸며요"
-          : occupant(explore) && taken !== explore
-            ? occupant(explore)?.nickname + " 담당 · 다른 구역을 골라요"
-            : tourNames[explore] + " 꾸미기　→"}
+        : occupant(explore)
+          ? occupant(explore)?.nickname + " 담당 · 다른 구역을 골라요"
+          : tourNames[explore] + " 꾸미기　→"}
     </button>
   );
   return (
@@ -729,61 +713,7 @@ export default function Florist({
           {team !== undefined && <b>{team + 1}모둠 · </b>}
           {nickname}
         </span>
-        {tour &&
-          (editing ? (
-            <div className={s.views}>
-              <div
-                className={s.switchView}
-                role="group"
-                aria-label="꾸미기 화면"
-              >
-                <button
-                  type="button"
-                  aria-pressed={in3D}
-                  disabled={busy}
-                  onClick={() => {
-                    showThree(true);
-                    setRotateOnly(false);
-                    note("");
-                  }}
-                >
-                  360° 꾸미기
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={!in3D}
-                  disabled={busy}
-                  onClick={() => {
-                    showThree(false);
-                    startWide(false);
-                    setMissing(false);
-                    note("");
-                  }}
-                >
-                  사진 꾸미기
-                </button>
-              </div>
-              <PhotoReview plan={d} />
-            </div>
-          ) : (
-            <button
-              type="button"
-              className={s.orbitEntry}
-              disabled={
-                busy ||
-                needsTeam ||
-                (step === 0 && explore >= 0 && unavailable(explore))
-              }
-              onClick={startOrbit}
-            >
-              {step === 0 && shared && explore < 0 && taken === undefined
-                ? "360° 꾸밀 구역 선택"
-                : "360°로 꾸미기"}
-            </button>
-          ))}
-        <button className={s.legacy} onClick={legacy} disabled={busy}>
-          기존 3D 수업
-        </button>
+        {tour && step >= 2 && <PhotoReview plan={d} />}
       </div>
       <div className={s.steps}>
         {["공간 선택", "정원 꾸미기", "AI 색 분석·시안", "테라리움"].map(
@@ -795,25 +725,50 @@ export default function Florist({
           ),
         )}
       </div>
-      <h1>
-        {tour && step === 0
-          ? "우리 학교 어디에 자연을 더할까요?"
-          : tour && editing
-            ? letters[d.place] + "　" + tourNames[d.place] + " 꾸미기"
-            : step === 2 && !result
-              ? "AI로 내 정원의 색을 찾아요"
-              : titles[step]}
-      </h1>
+      <div className={s.heading}>
+        <h1>
+          {tour && step === 0
+            ? "우리 학교 어디에 자연을 더할까요?"
+            : panorama
+              ? letters[d.place] + "　" + tourNames[d.place] + " 꾸미기"
+              : step === 2 && !result
+                ? "AI로 내 정원의 색을 찾아요"
+                : titles[step]}
+        </h1>
+        {panorama && !shared && (
+          <select
+            aria-label="꾸밀 공간 변경"
+            value=""
+            disabled={busy}
+            onChange={(e) => {
+              const i = Number(e.target.value);
+              if (i === d.place || unavailable(i)) return;
+              choose(i);
+              visit(i);
+              select(-1);
+              eraser(false);
+              setRotateOnly(false);
+              setMissing(false);
+            }}
+          >
+            <option value="" disabled>
+              다른 공간 선택
+            </option>
+            {tourNames.map((name, i) => (
+              <option key={name} value={i} disabled={i === d.place}>
+                {letters[i]} · {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
       {chooseTeam}
       {tour && step === 0 ? (
         <section>
           <CampusWalk
             place={explore}
-            initialAngle={
-              preview >= 0 && explore === preview
-                ? Number(query.get("angle"))
-                : 0
-            }
+            initialAngle={initialAngle}
+            cameraRef={cameraRef}
             onPick={(i) => {
               if (!busy) {
                 visit(i);
@@ -822,66 +777,61 @@ export default function Florist({
             }}
             members={shared && team !== undefined ? teamMembers : undefined}
           >
-            {explore >= 0 ? (
+            {taken !== undefined && taken !== explore ? (
+              <p className={s.guide}>
+                내 구역은 {letters[taken]} {zones[taken].name}이에요.
+              </p>
+            ) : explore >= 0 ? (
               aim
             ) : (
               <p className={s.guide}>
-                A~F 중 한 곳을 골라 3D로 학교를 돌려 가며 꾸며요. AI가 정원의
-                색을 분석하고, 수업 코드가 있으면 완성 모습도 그려 줘요.
+                지도의 A~F 중 한 곳을 고르고 사진을 움직여 둘러보세요. 정원을
+                꾸미면 AI가 색을 분석해 줘요.
               </p>
             )}
             {room.error && <p role="alert">{room.error}</p>}
             {error && <p role="alert">{error}</p>}
             {enter}
-            {taken !== undefined && explore >= 0 && taken !== explore && (
-              <button className={s.backTo} onClick={() => visit(taken)}>
-                내 구역으로 돌아가기
-              </button>
+            {taken === undefined && (
+              <p className={s.micro}>
+                {shared
+                  ? "꾸미기를 시작하면 모둠과 담당 구역이 정해져요."
+                  : "개인 연습에서는 여섯 곳을 자유롭게 둘러볼 수 있어요."}
+              </p>
             )}
-            <p className={s.micro}>
-              {shared
-                ? "꾸미기를 시작하면 모둠과 담당 구역이 정해져요."
-                : "개인 연습에서는 여섯 곳을 자유롭게 둘러볼 수 있어요."}
-            </p>
           </CampusWalk>
           <p className={s.sourceInfo}>
-            학교 전경과 위성사진을 참고해 3D 모형을 만들었어요. 화단과 통로의
-            모습은 AI가 상상한 것으로 실제와 다를 수 있어요.
+            학교 전경을 참고해 AI가 그린 여섯 공간은 실제 모습과 다를 수 있어요.
           </p>
         </section>
       ) : (
         <section className={s.grid}>
           <div>
-            {in3D ? (
-              <OrbitEditor
-                ref={orbit}
-                plan={d}
-                others={otherBeds}
-                kind={kind}
-                active={active}
-                width={width}
-                erase={erase}
-                shared={shared}
-                overview={wide}
-                busy={busy}
-                rotateOnly={rotateOnly}
-                free={setRotateOnly}
-                onZone={(i) => {
-                  if (shared || unavailable(i)) return;
-                  choose(i);
-                  visit(i);
-                  select(-1);
-                  eraser(false);
+            {panorama ? (
+              <PhotoSphere
+                key={d.place}
+                place={d.place}
+                initialAngle={initialAngle}
+                cameraRef={cameraRef}
+                edit={{
+                  tools: orbit,
+                  plan: d,
+                  kind,
+                  active,
+                  width,
+                  erase,
+                  busy,
+                  rotateOnly,
+                  free: setRotateOnly,
+                  onEdit: (plan, index) => {
+                    if (busy || plan.place !== d.place) return;
+                    update(plan);
+                    select(index);
+                  },
+                  onSelect: select,
+                  onError: note,
+                  onErased: () => eraser(false),
                 }}
-                onEdit={(plan, index) => {
-                  if (busy || (shared && plan.place !== d.place)) return;
-                  if (plan.place !== d.place) visit(plan.place);
-                  update(plan);
-                  select(index);
-                }}
-                onSelect={select}
-                onError={note}
-                onErased={() => eraser(false)}
               />
             ) : (
               <div
@@ -934,31 +884,8 @@ export default function Florist({
                     {tourNames[d.place]}　·　
                     {result && !compare && step >= 2
                       ? "AI 정원 시안"
-                      : step >= 2
-                        ? "내 배치"
-                        : "AI 예상 공간"}
+                      : "내 배치"}
                   </div>
-                )}
-                {editing && tour && guides && (
-                  <svg
-                    aria-hidden="true"
-                    className={s.guideOverlay}
-                    viewBox="0 0 600 338"
-                    preserveAspectRatio="none"
-                  >
-                    <path
-                      d={groundPath(d.place) + " L600 0 L0 0 Z"}
-                      fill="#12352a65"
-                    />
-                    <path
-                      d={groundPath(d.place)}
-                      fill="none"
-                      stroke="#fff"
-                      strokeWidth="2"
-                      strokeDasharray="6 4"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </svg>
                 )}
                 {editing && !tour && (
                   <svg
@@ -1024,11 +951,7 @@ export default function Florist({
                 >
                   {(!result || compare || step < 2) &&
                     (tour ? (
-                      <PlantedItems
-                        grounded
-                        items={d.items}
-                        active={editing ? active : -1}
-                      />
+                      <PlantedItems grounded items={d.items} active={-1} />
                     ) : (
                       d.items.map((item, i) => (
                         <span
@@ -1068,6 +991,7 @@ export default function Florist({
                   ))}
               </div>
             )}
+            {panorama && error && <p role="alert">{error}</p>}
             {editing && chosen && !isGravel(chosen.kind) && (
               <div
                 className={s.adjust}
@@ -1124,7 +1048,7 @@ export default function Florist({
                 {moods[d.mood]}
               </p>
             )}
-            {missing && !in3D && (
+            {missing && !panorama && (
               <p role="alert">
                 사진을 불러오지 못했어요. 선생님께 사진 등록을 요청하세요.
               </p>
@@ -1138,8 +1062,8 @@ export default function Florist({
                     : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
               </p>
             )}
-            {in3D && !chosen && recoverable}
-            {editing && !in3D && (
+            {panorama && !chosen && recoverable}
+            {editing && !tour && (
               <div className={s.placeHint}>
                 {!chosen && recoverable}
                 <p>
@@ -1147,21 +1071,8 @@ export default function Florist({
                     ? erase
                       ? "지울 자갈길을 누르면 한 번에 그린 길이 지워져요."
                       : "손가락으로 바닥을 쓸어 자갈길을 그려 보세요."
-                    : tour
-                      ? chosen
-                        ? "밑동을 기준으로 돌아가요. 끌어서 자리를 옮겨 보세요."
-                        : "흙과 보도를 눌러 놓고, 재료를 눌러 크기와 회전을 조절해요."
-                      : "점선 안쪽을 눌러 재료를 놓고 끌어서 옮기세요."}
+                    : "점선 안쪽을 눌러 재료를 놓고 끌어서 옮기세요."}
                 </p>
-                {tour && (
-                  <button
-                    type="button"
-                    aria-pressed={guides}
-                    onClick={() => showGuides(!guides)}
-                  >
-                    {guides ? "안내선 숨기기" : "바닥 범위 보기"}
-                  </button>
-                )}
               </div>
             )}
           </div>
@@ -1227,7 +1138,7 @@ export default function Florist({
                     <button
                       key={i}
                       type="button"
-                      className={in3D ? s.dragChoice : undefined}
+                      className={panorama ? s.dragChoice : undefined}
                       onPointerDown={(e) => pickFromPalette(e, i)}
                       onPointerMove={dragFromPalette}
                       onPointerUp={(e) => finishFromPalette(e, i)}
@@ -1252,7 +1163,7 @@ export default function Florist({
                     </button>
                   ))}
                 </div>
-                {in3D && (
+                {panorama && (
                   <div
                     hidden
                     ref={ghost}
@@ -1315,22 +1226,6 @@ export default function Florist({
                     마지막 배치 취소
                   </button>
                 </div>
-                {tour &&
-                  shared &&
-                  teamMembers.some((v) => !v.mine && v.plan) && (
-                    <GardenOrbit
-                      label="우리 모둠 정원 둘러보기"
-                      initial={d.place}
-                      options={() => [
-                        { name: "내 설계", plan: d },
-                        ...teamMembers.flatMap((v) =>
-                          v.plan && !v.mine
-                            ? [{ name: v.nickname, plan: v.plan }]
-                            : [],
-                        ),
-                      ]}
-                    />
-                  )}
                 <div className={s.aiHint}>
                   <strong>다음 단계 · AI 색 분석</strong>
                   <p>
@@ -1450,7 +1345,7 @@ export default function Florist({
                 <button onClick={() => window.print()}>설계도 인쇄</button>
               </>
             )}
-            {error && <p role="alert">{error}</p>}
+            {!panorama && error && <p role="alert">{error}</p>}
             {shared && step >= 2 && team !== undefined && (
               <a className={s.compareTeams} href="#team-gardens">
                 {team + 1}모둠 정원과 다른 모둠 비교하기　↓
@@ -1473,7 +1368,7 @@ export default function Florist({
                 className={s.primary}
                 disabled={
                   busy ||
-                  (missing && !in3D) ||
+                  (missing && !panorama) ||
                   (editing && !d.items.length) ||
                   (step === 0 && unavailable(selection))
                 }
@@ -1489,6 +1384,16 @@ export default function Florist({
                 }
               </button>
             </div>
+            {panorama && otherBeds.length > 0 && (
+              <div className={s.overview}>
+                <GardenOrbit
+                  label={
+                    shared ? "우리 모둠 정원 둘러보기" : "학교 전체 정원 보기"
+                  }
+                  options={() => [{ name: "내 설계", plan: d }, ...otherBeds]}
+                />
+              </div>
+            )}
           </aside>
         </section>
       )}

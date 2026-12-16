@@ -1,11 +1,4 @@
-import {
-  expandPlan,
-  groundAnchor,
-  groundAsset,
-  groundSize,
-  sceneUrl,
-} from "./campus-tour";
-import { isGravel, type Plan } from "./florist";
+import { sceneUrl } from "./campus-tour";
 
 // Each panorama contains the right and left 420 px of the front photograph,
 // in that order, at 324 px each. The new scenery is drawn BETWEEN those
@@ -110,67 +103,151 @@ function buildStrip(
   return { strip, viewWidth: w };
 }
 
-export async function loadPanorama(place: number, plan?: Plan) {
-  const items = plan && plan.place === place ? expandPlan(plan).items : [];
-  const images = new Map<number, HTMLImageElement>();
-  const [front, back] = await Promise.all([
-    photo(sceneUrl(place)),
-    photo(backUrl(place)),
-    ...Array.from(new Set(items.map((p) => p.kind)), async (k) => {
-      images.set(k, await photo(groundAsset(k)));
-    }),
-  ]);
-  const panorama = buildStrip(place, front, back);
-  const { strip, viewWidth: w } = panorama,
-    h = strip.height;
-  const c = strip.getContext("2d")!;
-  items.sort(
-    (a, b) => Number(isGravel(b.kind)) - Number(isGravel(a.kind)) || a.y - b.y,
+// The outpaint was made from the full 3648×941 strip. Its 4096×2048
+// reference has 224 px of horizontal overlap on each side of the back view.
+const above = 650,
+  viewHeight = 941,
+  fullHeight = 2048;
+const below = fullHeight - above - viewHeight;
+export const skyUrl = (place: number) =>
+  "/assets/schools/bongsun/tour/view-" + "abcdef"[place] + ".webp";
+
+export type PhotoCamera = { yaw: number; lift: number; zoom: number };
+export const home: PhotoCamera = { yaw: 0, lift: 0, zoom: 1 };
+type P = { x: number; y: number };
+const middle = { x: 0.5, y: 0.5 };
+const limit = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+export function fitCamera(value: PhotoCamera, extended = true): PhotoCamera {
+  const zoom = limit(value.zoom, 1, 3);
+  const slack = 0.5 - 0.5 / zoom;
+  return {
+    yaw: value.yaw === 360 ? 360 : wrapYaw(value.yaw),
+    zoom,
+    lift: limit(
+      value.lift,
+      -slack - (extended ? below / viewHeight : 0),
+      slack + (extended ? above / viewHeight : 0),
+    ),
+  };
+}
+// Keep the point under the fingers stationary, including simultaneous pan and pinch.
+export function aimCamera(
+  origin: PhotoCamera,
+  start: P = middle,
+  end: P = middle,
+  scale = 1,
+  extended = true,
+) {
+  const zoom = limit(origin.zoom * scale, 1, 3);
+  return fitCamera(
+    {
+      zoom,
+      yaw:
+        origin.yaw +
+        photoFov * ((start.x - 0.5) / origin.zoom - (end.x - 0.5) / zoom),
+      lift: origin.lift + (end.y - 0.5) / zoom - (start.y - 0.5) / origin.zoom,
+    },
+    extended,
   );
-  for (const p of items) {
-    const img = images.get(p.kind)!;
-    const size = h * groundSize(p),
-      scale = size / Math.max(img.naturalWidth, img.naturalHeight);
-    const iw = img.naturalWidth * scale,
-      ih = img.naturalHeight * scale;
-    // Plant after registration. A canopy can extend beyond either photo edge.
-    const x = p.x * w;
-    for (const anchor of x < size * 1.5 ? [x, x + strip.width] : [x]) {
-      c.save();
-      c.translate(anchor, p.y * h);
-      if (!isGravel(p.kind)) {
-        c.save();
-        c.scale(size * 0.48, size * 0.085);
-        const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-        shade.addColorStop(0, "rgba(20,24,8,.53)");
-        shade.addColorStop(1, "rgba(20,24,8,0)");
-        c.fillStyle = shade;
-        c.fillRect(-1, -1, 2, 2);
-        c.restore();
-      }
-      c.rotate(((p.rotation ?? 0) * Math.PI) / 180);
-      c.drawImage(
-        img,
-        -iw / 2,
-        (size - ih) / 2 - size * groundAnchor(p.kind),
-        iw,
-        ih,
-      );
-      c.restore();
-    }
-  }
-  return panorama;
+}
+export function frontRect({ yaw, lift, zoom }: PhotoCamera) {
+  const direction = wrapYaw(yaw + 180) - 180;
+  return {
+    x: 0.5 - (0.5 + direction / photoFov) * zoom,
+    y: 0.5 - (0.5 - lift) * zoom,
+    scale: zoom,
+  };
+}
+export function toPhoto(camera: PhotoCamera, p: P) {
+  const rect = frontRect(camera);
+  return { x: (p.x - rect.x) / rect.scale, y: (p.y - rect.y) / rect.scale };
 }
 
+function extendScene(band: HTMLCanvasElement, image: HTMLImageElement) {
+  const full = surface(band.width, fullHeight);
+  const c = full.getContext("2d")!;
+  const x0 = 1212;
+  const sx = image.naturalWidth / 4096;
+  // The wrap point is in the middle of the rear view. Blend only the shared
+  // sky/paving margins; do not disturb the registered school or garden.
+  c.drawImage(image, -x0, 0, 4096, fullHeight);
+  const overlap = 4096 - band.width;
+  const left = band.width - x0;
+  for (let x = 0; x < overlap; x += 4) {
+    const t = (x + 2) / overlap;
+    c.globalAlpha = t * t * (3 - 2 * t);
+    c.drawImage(
+      image,
+      x * sx,
+      0,
+      4 * sx,
+      image.naturalHeight,
+      left + x,
+      0,
+      4,
+      fullHeight,
+    );
+  }
+  c.globalAlpha = 1;
+  c.drawImage(
+    image,
+    overlap * sx,
+    0,
+    (x0 - overlap) * sx,
+    image.naturalHeight,
+    left + overlap,
+    0,
+    x0 - overlap,
+    fullHeight,
+  );
+  const b = band.getContext("2d")!;
+  const mask = b.createLinearGradient(0, 0, 0, band.height);
+  mask.addColorStop(0, "transparent");
+  mask.addColorStop(0.042, "black");
+  mask.addColorStop(0.958, "black");
+  mask.addColorStop(1, "transparent");
+  b.globalCompositeOperation = "destination-in";
+  b.fillStyle = mask;
+  b.fillRect(0, 0, band.width, band.height);
+  c.drawImage(band, 0, above);
+  return full;
+}
+
+export async function loadPanorama(place: number) {
+  const [front, back, upper] = await Promise.all([
+    photo(sceneUrl(place)),
+    photo(backUrl(place)),
+    photo(skyUrl(place)).catch(() => null),
+  ]);
+  const { strip, viewWidth } = buildStrip(place, front, back);
+  return {
+    strip: upper ? extendScene(strip, upper) : strip,
+    viewWidth,
+    viewHeight,
+    extended: !!upper,
+  };
+}
 export type Panorama = Awaited<ReturnType<typeof loadPanorama>>;
 export function paintPanorama(
   canvas: HTMLCanvasElement,
-  { strip, viewWidth }: Panorama,
-  angle: number,
+  { strip, viewWidth: w, viewHeight: h, extended }: Panorama,
+  view: PhotoCamera,
 ) {
   const c = canvas.getContext("2d", { alpha: false })!;
-  const { start, first, rest } = viewport(angle, viewWidth);
-  const h = strip.height;
-  c.drawImage(strip, start, 0, first, h, 0, 0, first, h);
-  if (rest) c.drawImage(strip, 0, 0, rest, h, first, 0, rest, h);
+  const { yaw, lift, zoom } = fitCamera(view, extended);
+  const width = w / zoom,
+    height = h / zoom;
+  const start =
+    ((wrapYaw(yaw) / 360) * strip.width + (w - width) / 2) % strip.width;
+  const y = limit(
+    (extended ? above : 0) + (h - height) / 2 - lift * h,
+    0,
+    strip.height - height,
+  );
+  const first = Math.min(width, strip.width - start),
+    rest = width - first;
+  // Integer target edges avoid a one-pixel transparent crack at a partial wrap.
+  const split = Math.round(first * zoom);
+  if (split > 0) c.drawImage(strip, start, y, first, height, 0, 0, split, h);
+  if (split < w) c.drawImage(strip, 0, y, rest, height, split, 0, w - split, h);
 }

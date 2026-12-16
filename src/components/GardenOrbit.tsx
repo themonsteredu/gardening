@@ -26,8 +26,11 @@ type Renderer = ReturnType<
   typeof import("@/lib/garden-webgl").createOrbitRenderer
 >;
 const letters = "ABCDEF";
+const minPitch = 8,
+  maxPitch = 89;
 const limit = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
+const zoomLimit = (value: number) => limit(value, 0.6, 4);
 export function OrbitSurface({
   view,
   items,
@@ -217,13 +220,12 @@ function Viewer({
   const [markers, mark] = useState(true);
   const [focus, focusOn] = useState(-1);
   const [selected, select] = useState<Record<number, number>>({});
-  const drag = useRef<{
-    x: number;
-    y: number;
-    angle: number;
-    pitch: number;
-    id: number;
-  } | null>(null);
+  // Incremental positions let either finger continue the orbit after a pinch.
+  // No stale starting angle or original drag distance survives a handoff.
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  function releasePointer({ pointerId }: { pointerId: number }) {
+    pointers.current.delete(pointerId);
+  }
   const groups = useMemo(
     () =>
       tourNames.map((_, i) =>
@@ -312,7 +314,9 @@ function Viewer({
             ref={stage}
             tabIndex={0}
             role="group"
-            aria-label="학교 회전. 좌우로 끌거나 방향키를 누르세요."
+            aria-label="학교 전경. 좌우로 회전하고 위아래로 높이를 바꿔요. 방향키로도 움직일 수 있어요."
+            data-pitch={Math.round(pitch)}
+            data-zoom={zoom.toFixed(3)}
             data-angle={Math.round(view.angle)}
             data-focus={focus}
             onKeyDown={(e) => {
@@ -325,50 +329,52 @@ function Viewer({
               e.preventDefault();
               if (e.key === "ArrowLeft" || e.key === "ArrowRight")
                 turn(e.key === "ArrowLeft" ? -10 : 10);
-              else tilt(limit(pitch + (e.key === "ArrowUp" ? 5 : -5), 16, 85));
+              else
+                tilt(
+                  limit(
+                    pitch + (e.key === "ArrowUp" ? 5 : -5),
+                    minPitch,
+                    maxPitch,
+                  ),
+                );
             }}
             onPointerDown={(e) => {
+              const points = pointers.current;
               if (
-                !e.isPrimary ||
-                e.button > 0 ||
-                (e.target as HTMLElement).closest("button")
+                e.button !== 0 ||
+                points.size === 2 ||
+                (!points.size && (e.target as Element).closest("button"))
               )
                 return;
               e.currentTarget.setPointerCapture(e.pointerId);
-              drag.current = {
-                x: e.clientX,
-                y: e.clientY,
-                angle,
-                pitch,
-                id: e.pointerId,
-              };
+              points.set(e.pointerId, { x: e.clientX, y: e.clientY });
             }}
             onPointerMove={(e) => {
-              const g = drag.current;
-              if (
-                !g ||
-                e.pointerId !== g.id ||
-                !e.currentTarget.hasPointerCapture(e.pointerId)
-              )
+              const points = pointers.current;
+              const was = points.get(e.pointerId);
+              if (!was || !e.currentTarget.hasPointerCapture(e.pointerId))
                 return;
-              rotate(
-                normalizeAngle(
-                  g.angle +
-                    ((e.clientX - g.x) * 360) / e.currentTarget.clientWidth,
-                ),
-              );
-              tilt(
-                limit(
-                  g.pitch +
-                    ((e.clientY - g.y) * 90) / e.currentTarget.clientHeight,
-                  20,
-                  85,
-                ),
-              );
+              const next = { x: e.clientX, y: e.clientY };
+              points.set(e.pointerId, next);
+              if (points.size === 2) {
+                const [a, b] = points.values();
+                const other = a === next ? b : a;
+                const before = Math.hypot(was.x - other.x, was.y - other.y);
+                const after = Math.hypot(next.x - other.x, next.y - other.y);
+                if (Math.min(before, after) > 10)
+                  scale((z) => zoomLimit((z * after) / before));
+                return;
+              }
+              const yaw =
+                ((next.x - was.x) * 360) / e.currentTarget.clientWidth;
+              const rise =
+                ((next.y - was.y) * 105) / e.currentTarget.clientHeight;
+              if (yaw) turn(yaw);
+              if (rise) tilt((p) => limit(p + rise, minPitch, maxPitch));
             }}
-            onLostPointerCapture={(e) => {
-              if (drag.current?.id === e.pointerId) drag.current = null;
-            }}
+            onPointerUp={releasePointer}
+            onPointerCancel={releasePointer}
+            onLostPointerCapture={releasePointer}
           >
             <OrbitSurface
               setPerspective={setPerspective}
@@ -419,14 +425,14 @@ function Viewer({
               <button
                 type="button"
                 aria-label="축소"
-                onClick={() => scale(limit(zoom / 1.23, 0.65, 3))}
+                onClick={() => scale((z) => zoomLimit(z / 1.23))}
               >
                 −
               </button>
               <button
                 type="button"
                 aria-label="확대"
-                onClick={() => scale(limit(zoom * 1.23, 0.65, 3))}
+                onClick={() => scale((z) => zoomLimit(z * 1.23))}
               >
                 ＋
               </button>
@@ -455,6 +461,19 @@ function Viewer({
             >
               ↷
             </button>
+            <label className={s.pitch}>
+              높이
+              <input
+                type="range"
+                min={minPitch}
+                max={maxPitch}
+                aria-label="시점 높이"
+                aria-valuetext={Math.round(pitch) + "도"}
+                value={Math.round(pitch)}
+                onChange={(e) => tilt(+e.target.value)}
+              />
+              <span>{Math.round(pitch)}°</span>
+            </label>
             <button
               type="button"
               onClick={() => {
@@ -478,7 +497,7 @@ function Viewer({
             <button
               type="button"
               onClick={() => {
-                tilt(84);
+                tilt(maxPitch);
                 scale(1);
               }}
             >
@@ -488,8 +507,8 @@ function Viewer({
         </div>
         <div className={s.side}>
           <p>
-            좌우로 끌어 학교를 돌리고, 위아래로 끌어 높이를 바꿔요. A~F를 누르면
-            확대돼요.
+            좌우로 끌어 돌리고 위아래로 끌어 높이를 바꿔요. 두 손가락을 벌리면
+            확대돼요. A~F를 눌러 정원을 살펴보세요.
           </p>
           <button
             className={s.all}
