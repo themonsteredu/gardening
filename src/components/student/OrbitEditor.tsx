@@ -66,15 +66,15 @@ type Props = {
 type Drag = {
   id: number;
   start: Point;
-  angle: number;
-  pitch: number;
   moved: boolean;
   source: Plan;
   index: number;
   anchor?: Point;
-  stroke?: { last: Point; id: number; before: Plan };
+  stroke?: { last: Point; id: number };
 };
 const letters = "ABCDEF";
+const minPitch = 8,
+  maxPitch = 89;
 const bound = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
 
@@ -111,11 +111,13 @@ export function OrbitEditor({
   );
   const [zoom, scale] = useState(1);
   const [showPins, pins] = useState(true);
+  // A second finger can turn a pending move or gravel stroke into a pinch.
+  // Only commit to the classroom plan on a single-pointer release.
+  const [draft, preview] = useState<Plan>();
 
   const [w, h, ratio] = dimensions;
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Drag | null>(null);
-  const pinch = useRef<{ start: number; zoom: number } | null>(null);
   const view = useMemo(
     () =>
       schoolView(
@@ -147,10 +149,14 @@ export function OrbitEditor({
       if (p.place !== plan.place && !list[p.place])
         list[p.place] = expandPlan(p);
     list[plan.place] = plan;
+    if (draft) list[draft.place] = draft;
     return list;
-  }, [others, plan]);
+  }, [others, plan, draft]);
   const items = useMemo(() => plans.flatMap((p) => mapGarden(p)), [plans]);
-  const placed = useMemo(() => mapGarden(plan), [plan]);
+  const placed = useMemo(
+    () => mapGarden(plans[plan.place]),
+    [plans, plan.place],
+  );
   const chosen = placed[active];
   const root = chosen && projectOrbit(view, chosen.x, 1.1, chosen.z);
   const painting = isGravel(kind);
@@ -183,7 +189,7 @@ export function OrbitEditor({
   }, []);
   function inspect(i: number) {
     gesture.current = null;
-    pinch.current = null;
+    preview(undefined);
     pointers.current.clear();
     const overview = i < 0;
     if (!overview && i !== plan.place) {
@@ -253,18 +259,20 @@ export function OrbitEditor({
     return hitOrbitItem(view, source, pt, ratio * (whole ? 5 : 10), gravel);
   }
   function down(e: PointerEvent<HTMLDivElement>) {
-    if (busy || e.button > 0 || (e.target as HTMLElement).closest("button"))
+    if (
+      busy ||
+      e.button > 0 ||
+      pointers.current.size >= 2 ||
+      (!pointers.current.size && (e.target as HTMLElement).closest("button"))
+    )
       return;
     const pt = toPixel(e);
     if (!w || !h) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, pt);
     if (pointers.current.size > 1) {
-      const [a, b] = pointers.current.values();
-      const g = gesture.current;
-      if (g?.stroke) onEdit(g.stroke.before, -1);
       gesture.current = null;
-      pinch.current = { start: Math.max(1, distance(a, b)), zoom };
+      preview(undefined);
       return;
     }
     if (!e.isPrimary) return;
@@ -273,8 +281,6 @@ export function OrbitEditor({
     const g: Drag = {
       id: e.pointerId,
       start: pt,
-      angle,
-      pitch,
       moved: false,
       index: -1,
       source,
@@ -291,12 +297,12 @@ export function OrbitEditor({
       const id =
         source.items.reduce((n, p) => Math.max(p.stroke ?? 0, n), 0) + 1;
       const pos = orbitToGarden(view, source.place, pt)!;
-      g.stroke = { id, last: pt, before: source };
+      g.stroke = { id, last: pt };
       g.source = {
         ...source,
         items: [...source.items, { kind, size: width, ...pos, stroke: id }],
       };
-      onEdit(g.source, -1);
+      preview(g.source);
       return;
     }
     let index = hit(pt, false, source);
@@ -314,29 +320,34 @@ export function OrbitEditor({
       const mark = mapGarden(g.source)[index];
       g.anchor = projectOrbit(view, mark.x, 1.1, mark.z);
       g.index = index;
-      if (g.source.place !== plan.place) onEdit(g.source, index);
-      else onSelect(index);
     }
   }
+  function orbit(from: Point, to: Point) {
+    const yaw = ((to.x - from.x) * 360) / w;
+    const rise = ((to.y - from.y) * 105) / h;
+    if (yaw) rotate((a) => normalizeAngle(a + yaw));
+    if (rise) tilt((p) => bound(p + rise, minPitch, maxPitch));
+  }
   function move(e: PointerEvent<HTMLDivElement>) {
-    if (!pointers.current.has(e.pointerId)) return;
+    const before = pointers.current.get(e.pointerId);
+    if (!before || !w || !h) return;
     const pt = toPixel(e);
     pointers.current.set(e.pointerId, pt);
-    if (pinch.current && pointers.current.size >= 2) {
+    if (pointers.current.size === 2) {
       const [a, b] = pointers.current.values();
-      scale(
-        bound(
-          (pinch.current.zoom * distance(a, b)) / pinch.current.start,
-          0.58,
-          3,
-        ),
-      );
+      const old = distance(before, a === pt ? b : a);
+      const next = distance(a, b);
+      if (Math.min(old, next) > 10 * ratio)
+        scale((z) => bound((z * next) / old, 0.58, 3));
       return;
     }
     const g = gesture.current;
-    if (!g || g.id !== e.pointerId) return;
+    // The finger remaining after a pinch can keep turning without planting.
+    if (!g) return orbit(before, pt);
+    if (g.id !== e.pointerId) return;
     const dx = pt.x - g.start.x,
       dy = pt.y - g.start.y;
+    const orbitStart = g.moved ? before : g.start;
     if (distance(pt, g.start) > 5 * ratio) g.moved = true;
     if (g.stroke) {
       const previous = g.stroke.last;
@@ -363,7 +374,7 @@ export function OrbitEditor({
       g.stroke.last = pt;
       if (marks.length) {
         g.source = { ...g.source, items: g.source.items.concat(marks) };
-        onEdit(g.source, -1);
+        preview(g.source);
       }
       return;
     }
@@ -375,19 +386,17 @@ export function OrbitEditor({
         { x: g.anchor.x + dx, y: g.anchor.y + dy },
         true,
       );
-      if (pos)
-        onEdit(
-          {
-            ...g.source,
-            items: g.source.items.map((it, i) =>
-              i === g.index ? { ...it, ...pos } : it,
-            ),
-          },
-          g.index,
-        );
+      if (pos) {
+        g.source = {
+          ...g.source,
+          items: g.source.items.map((it, i) =>
+            i === g.index ? { ...it, ...pos } : it,
+          ),
+        };
+        preview(g.source);
+      }
     } else {
-      rotate(normalizeAngle(g.angle + (360 * dx) / w));
-      tilt(bound(g.pitch + (86 * dy) / h, 16, 85));
+      orbit(orbitStart, pt);
     }
   }
   function finish(e: PointerEvent<HTMLDivElement>) {
@@ -396,10 +405,17 @@ export function OrbitEditor({
     const ending = e.type === "pointerup";
     if (ending && g && g.id === e.pointerId) move(e);
     pointers.current.delete(e.pointerId);
-    if (pointers.current.size < 2) pinch.current = null;
     if (!g || g.id !== e.pointerId) return;
     gesture.current = null;
-    if (!ending || g.moved || g.index >= 0 || g.stroke || rotateOnly) return;
+    preview(undefined);
+    if (!ending || rotateOnly || busy) return;
+    if (g.stroke || g.index >= 0) {
+      if (g.stroke || g.moved || g.source.place !== plan.place)
+        onEdit(g.source, g.index);
+      else onSelect(g.index);
+      return;
+    }
+    if (g.moved) return;
     if (painting && erase) {
       const index = hit(g.start, true, g.source);
       if (index >= 0) {
@@ -421,12 +437,12 @@ export function OrbitEditor({
     add(target, g.start, kind);
   }
   const hint = rotateOnly
-    ? "화면을 끌어 학교를 돌려 보세요. 다시 꾸미려면 ‘배치’를 눌러요."
+    ? "좌우로 끌어 돌리고 위아래로 끌어 높이를 바꿔요. 두 손가락으로 확대하거나 줄여요."
     : painting
       ? erase
         ? "지울 자갈길을 누르세요."
         : "화단을 쓸어 자갈길을 그려요. 밖을 끌면 학교가 돌아가요."
-      : "화단을 누르거나 재료를 끌어다 놓아요. 빈 곳을 끌면 학교가 돌아가요.";
+      : "화단을 눌러 심고, 빈 곳을 좌우로 끌어 돌리거나 위아래로 끌어 높이를 바꿔요.";
   return (
     <div className={s.studio}>
       <div className={s.toolbar}>
@@ -481,6 +497,8 @@ export function OrbitEditor({
         data-orbit-edit="true"
         data-place={plan.place}
         data-angle={Math.round(view.angle)}
+        data-pitch={Math.round(pitch)}
+        data-zoom={zoom.toFixed(3)}
         data-whole={whole}
         data-rotate={rotateOnly}
         ref={stage}
@@ -494,7 +512,9 @@ export function OrbitEditor({
             rotate(normalizeAngle(angle + (e.key === "ArrowLeft" ? -10 : 10)));
           } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
-            tilt(bound(pitch + (e.key === "ArrowUp" ? 5 : -5), 16, 85));
+            tilt(
+              bound(pitch + (e.key === "ArrowUp" ? 5 : -5), minPitch, maxPitch),
+            );
           }
         }}
         onPointerDown={down}
@@ -640,6 +660,19 @@ export function OrbitEditor({
         >
           ↷
         </button>
+        <label className={s.pitch}>
+          높이
+          <input
+            type="range"
+            aria-label="시점 높이"
+            min={minPitch}
+            max={maxPitch}
+            value={Math.round(pitch)}
+            aria-valuetext={Math.round(pitch) + "도"}
+            onChange={(e) => tilt(+e.target.value)}
+          />
+          <span>{Math.round(pitch)}°</span>
+        </label>
         <button
           type="button"
           onClick={() => {
@@ -663,7 +696,7 @@ export function OrbitEditor({
         <button
           type="button"
           onClick={() => {
-            tilt(85);
+            tilt(maxPitch);
             scale(1);
           }}
         >

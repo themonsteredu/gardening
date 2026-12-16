@@ -159,11 +159,37 @@
   touch-action: none;
   cursor: pointer;
 }
+.camera .pitch {
+  display: flex;
+  align-items: center;
+  flex: 0 1 32%;
+  min-width: 158px;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.pitch span {
+  width: 3ch;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .studio p.hint {
   margin: 6px 0 8px;
   line-height: 1.5;
   font-size: 15px;
   word-break: keep-all;
+}
+@container (max-width:640px) {
+  .camera {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .camera .pitch {
+    order: 1;
+    flex-basis: 100%;
+    padding-inline: 6px;
+  }
 }
 @container (max-width:525px) {
   .toolbar {
@@ -193,7 +219,7 @@
     flex-wrap: wrap;
     justify-content: center;
   }
-  .studio .camera input {
+  .studio .camera > input {
     flex: 1 1 calc(100% - 96px);
   }
   .studio .camera button:not([aria-label]) {
