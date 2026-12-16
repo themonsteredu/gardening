@@ -235,11 +235,12 @@ function preparedScene(front: HTMLImageElement, reverse: HTMLImageElement) {
   f.globalCompositeOperation = "destination-in";
   for (const [x, y] of [[viewPixels, 0], [0, viewHeight]]) {
     const edge = f.createLinearGradient(0, 0, x, y);
-    const margin = 38 / (x || y);
-    edge.addColorStop(0, "transparent");
+    const margin = x ? 0.17 : 0.14;
+    const inset = x ? 0.025 : 0.012;
+    edge.addColorStop(inset, "transparent");
     edge.addColorStop(margin, "black");
     edge.addColorStop(1 - margin, "black");
-    edge.addColorStop(1, "transparent");
+    edge.addColorStop(1 - inset, "transparent");
     f.fillStyle = edge;
     f.fillRect(0, 0, viewPixels, viewHeight);
   }
