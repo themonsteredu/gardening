@@ -1,13 +1,11 @@
 "use client";
-import {TourGallery} from "./CampusWalk";
+import { TeamGardens } from "./TeamGardens";
 import { useState, useEffect } from "react";
 import {
-  asset,
   clipZone,
   outlineZone,
   type Point,
   clamp,
-  quota,
   type Seat,
   type Zone,
 } from "@/lib/florist";
@@ -204,90 +202,32 @@ export function ZoneSetup({
           ? "조금 더 넓게, 선이 교차하지 않도록 찍어 주세요."
           : points.length
             ? points.length + "개 점을 찍었어요. 확정하면 저장됩니다."
-            : "한 구역에 5명씩 참여해요. 여섯 구역을 확정하면 수업을 열 수 있어요."}
+            : "여섯 구역을 확정해 주세요. 모둠마다 같은 여섯 구역을 한 명씩 나눠 맡아요."}
       </p>
     </div>
   );
 }
 export function ClassMap({ project }: { project: SchoolProject }) {
   const { seats, error } = useRoom(project.classCode);
-  const [selected, pick] = useState<Record<number, number>>({});
-  const zones = project.zones;
-  if (!zones) return null;
-  if(project.campusTour==="bongsun-v1")return <TourGallery seats={seats} error={error}/>;
+  if (!project.zones) return null;
+  const tour = project.campusTour === "bongsun-v1";
   return (
-    <div className={s.box}>
+    <div style={{ minWidth: 0, margin: "16px 0" }}>
       <h3>
-        우리 반 정원 · {seats.filter((v) => v.plan).length}명 완성 /{" "}
-        {seats.length}명 참여
+        모둠별 학교 정원 · {seats.length}명 참여 ·{" "}
+        {seats.filter((v) => v.plan?.items.length).length}명 제출
       </h3>
-      <p>
-        {error ||
-          "친구 이름을 누르면 해당 구역의 설계가 바뀌어요. 한 구역에 한 작품씩 함께 볼 수 있어요."}
-      </p>
-      <div className={s.map}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={
-            project.campusModel?.frontPhoto ||
-            "/assets/schools/bongsun/front-reference.jpg"
-          }
-          alt="우리 반 공동 정원"
-        />
-        {zones.map((z, i) => {
-          const list = seats.filter((v) => v.zone === i && v.plan);
-          const view = list.find((v) => v.seat === selected[i]) ?? list[0];
-          return (
-            <span
-              key={i}
-              style={{
-                ...rect(z),
-                clipPath: z.outline ? clipZone(z) : undefined,
-                border: 0,
-              }}
-            >
-              {view?.plan?.items.map((t, k) => (
-                <i
-                  key={k}
-                  style={{
-                    left: pct(t.x),
-                    top: pct(t.y),
-                    width: pct(t.size),
-                    height: pct(t.size),
-                    transform: "translate(-50%,-50%) rotate("+(t.rotation??0)+"deg)",
-                    backgroundImage: "url(" + asset(t.kind) + ")",
-                  }}
-                />
-              ))}
-              <b>
-                {letters[i]} {view?.nickname}
-              </b>
-            </span>
-          );
-        })}
-      </div>
-      {zones.map((z, i) => {
-        const list = seats.filter((v) => v.zone === i);
-        return (
-          <div key={i}>
-            <strong>
-              {letters[i]}　{z.name}　{list.length}/{quota}
-            </strong>{" "}
-            {list.map((v) => (
-              <button
-                type="button"
-                key={v.seat}
-                disabled={!v.plan}
-                aria-pressed={selected[i] === v.seat}
-                onClick={() => pick({ ...selected, [i]: v.seat })}
-              >
-                {v.nickname}
-                {!v.plan && " · 진행 중"}
-              </button>
-            ))}
-          </div>
-        );
-      })}
+      {error && <p role="alert">{error}</p>}
+      <TeamGardens
+        seats={seats}
+        names={tour ? undefined : project.zones.map((v) => v.name)}
+        photo={
+          tour
+            ? undefined
+            : project.campusModel?.frontPhoto ||
+              "/assets/schools/bongsun/front-reference.jpg"
+        }
+      />
     </div>
   );
 }

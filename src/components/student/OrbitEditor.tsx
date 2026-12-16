@@ -515,6 +515,7 @@ export function OrbitEditor({
             viewBox={`0 0 ${w} ${h}`}
             preserveAspectRatio="none"
             className={s.guide}
+            data-planted={plan.items.length > 0}
           >
             {gardenBeds.map((_, i) =>
               !hidden[i] && (i === plan.place || (whole && !shared)) ? (

@@ -32,7 +32,10 @@ export default function HomePage() {
                 교사 수업 준비
               </Link>
             </div>
-            <Link href="/student/bongsun-tour" style={{display:"inline-flex",alignItems:"center",color:"#265643",fontWeight:600,minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>봉선중학교 여섯 곳 둘러보기　→</Link>
+            <div style={{display:"flex",flexWrap:"wrap",columnGap:24,color:"#265643",fontWeight:600}}>
+              <Link href="/student/bongsun-tour" style={{display:"inline-flex",alignItems:"center",minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>봉선중학교 360° 둘러보기　→</Link>
+              <Link href="/preview/teams" style={{display:"inline-flex",alignItems:"center",minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>모둠별 정원 비교 예시　→</Link>
+            </div>
             <dl className="hero-facts">
               <div>
                 <dt>01</dt>

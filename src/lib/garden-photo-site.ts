@@ -168,7 +168,7 @@ export function getSiteCanvas(photos: Photos): HTMLCanvasElement {
   }
   const sand = photos.get("sand");
   if (sand) {
-    c.globalAlpha = 0.13;
+    c.globalAlpha = 0.23;
     c.fillStyle = tiles(
       c,
       patch(sand, 0, 0, sand.width, 0, 0, sand.height, 460, 460),
@@ -263,6 +263,12 @@ export function getSiteCanvas(photos: Photos): HTMLCanvasElement {
     shade.fillRect(0, 0, 176, 176);
   }
   for (const [x, z, h] of siteTrees) {
+    // The dense shadow at the trunk fades more rapidly than the crown.
+    const trunk = c.createRadialGradient(x, z, 0, x, z, h * 0.19);
+    trunk.addColorStop(0, "#191510bc");
+    trunk.addColorStop(1, "#25231800");
+    c.fillStyle = trunk;
+    c.fillRect(x - h * 0.2, z - h * 0.2, h * 0.4, h * 0.4);
     const r = h * 0.52;
     const gradient = c.createRadialGradient(x, z, 0, x, z, r);
     gradient.addColorStop(0, "#14160de8");
@@ -304,9 +310,88 @@ export function addGardenSite(T: Three, campus: Group, photos: Photos): void {
     new T.PlaneGeometry(424, 376),
     new T.MeshBasicMaterial({ map }),
   );
+  surfaceMesh.name = "courtyard";
   surfaceMesh.rotation.x = -Math.PI / 2;
   surfaceMesh.position.set(187, 0, -50);
   campus.add(surfaceMesh);
+  // The site canvas holds the broad colour and contact shadows. A second
+  // frequency of texture keeps close views sharp without a huge site atlas.
+  // Each surface uses one batch and the same UV scale across all six beds.
+  function detail(
+    photo: HTMLCanvasElement | HTMLImageElement | undefined,
+    rects: readonly (readonly number[])[],
+    metersX: number,
+    metersZ: number,
+    opacity: number,
+    y: number,
+  ) {
+    if (!photo) return;
+    const geometry = new T.BufferGeometry();
+    const position: number[] = [],
+      uv: number[] = [],
+      indices: number[] = [];
+    for (const [x, z, X, Z] of rects) {
+      const i = position.length / 3;
+      position.push(x, y, z, X, y, z, X, y, Z, x, y, Z);
+      uv.push(
+        x / metersX,
+        -z / metersZ,
+        X / metersX,
+        -z / metersZ,
+        X / metersX,
+        -Z / metersZ,
+        x / metersX,
+        -Z / metersZ,
+      );
+      indices.push(i, i + 2, i + 1, i, i + 3, i + 2);
+    }
+    geometry.setIndex(indices);
+    geometry.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(position, 3),
+    );
+    geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    const texture = new T.Texture(photo);
+    texture.colorSpace = T.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = T.MirroredRepeatWrapping;
+    texture.anisotropy = 4;
+    texture.needsUpdate = true;
+    const layer = new T.Mesh(
+      geometry,
+      new T.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    layer.renderOrder = -4;
+    campus.add(layer);
+  }
+  const [ax, az, aX, aZ] = gardenBeds[0],
+    [, cz, cX, cZ] = gardenBeds[2];
+  detail(
+    photos.get("sand"),
+    [
+      [2, -223, 294, cz],
+      [cX, cz, 294, cZ],
+      [2, cZ, 294, az],
+      [2, az, ax, aZ],
+      [aX, az, 294, aZ],
+      [2, aZ, 294, -35],
+    ],
+    73,
+    73,
+    0.18,
+    0.01,
+  );
+  const bedTexture =
+    patch(photos.get("a"), 270, 585, 676, -103, 12, 292, 680, 392) ??
+    patch(photos.get("d"), 464, 589, 599, 106, 54, 223, 600, 300);
+  detail(bedTexture, gardenBeds, 46, 24, 0.43, 0.01);
   const parts: [Matrix4, number][] = [];
   const pose = new T.Object3D();
   function box(

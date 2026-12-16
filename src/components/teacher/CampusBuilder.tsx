@@ -279,7 +279,8 @@ export function CampusBuilder() {
 
   const classPanel=ready && <section className={styles.classCard} style={{minWidth:0}} aria-label="반 수업 열기">
               <h2>이 학교로 수업 열기</h2>
-              {!locked&&shared?.project.zones?<ClassMap project={shared.project}/>:locked?<p className={styles.help}>6곳의 화단이 준비됐어요. 장소마다 5명씩 총 30명이 참여할 수 있어요.</p>: !shared&&draft.frontPhoto?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} key={zonePhoto} change={zones=>mark({photo:zonePhoto,zones})}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
+              {!shared && <Link className={styles.source} href="/preview/teams" target="_blank">모둠별 정원 비교 예시 보기 ↗</Link>}
+              {!locked&&shared?.project.zones?<ClassMap project={shared.project}/>:locked?<p className={styles.help}>최대 5모둠까지 참여할 수 있어요. 모둠별로 주제를 정하고 6명이면 A~F, 5명이면 A~E를 한 곳씩 맡아요. 완성한 뒤 다른 모둠과 같은 장소를 비교해 보세요.</p>: !shared&&draft.frontPhoto?<fieldset className={styles.resetFieldset} disabled={busy}><ZoneSetup photo={draft.frontPhoto||"/assets/schools/bongsun/front-reference.jpg"} zones={zones} key={zonePhoto} change={zones=>mark({photo:zonePhoto,zones})}/></fieldset>:!shared?<p>구역별 공동 정원 수업은 학교 전경 사진을 등록해 주세요. 사진 없이 열면 개인 연습용 사진을 사용합니다.</p>:null}
               <form onSubmit={openClass}><label className={styles.field} htmlFor="campus-class">학년·반 또는 수업 이름</label>
                 <div className={styles.row} style={{flexWrap:"wrap"}}><input style={{minWidth:"9rem"}} id="campus-class" disabled={busy} maxLength={50} value={className} placeholder="예) 1학년 2반"
                   onChange={event => { clearFeedback(); setClassName(event.target.value); }} required />

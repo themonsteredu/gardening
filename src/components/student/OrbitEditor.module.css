@@ -245,3 +245,11 @@
     gap: 3px;
   }
 }
+
+.stage[data-whole="false"] .guide[data-planted="true"] polygon {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.stage[data-whole="false"]:active .guide[data-planted="true"] polygon {
+  opacity: 0.52;
+}

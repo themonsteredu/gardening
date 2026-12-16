@@ -453,3 +453,12 @@
 .plant[data-gravel="true"] i:before {
   display: none;
 }
+.film button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #006b4d;
+}
+.film button small[data-reserved="true"] {
+  color: #765021;
+}

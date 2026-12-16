@@ -145,9 +145,21 @@ export async function submitSchoolWork(raw: string, request: Request) {
 
 // The storage RPC atomically creates a seat or updates it only with its owner's
 // digest. The colon namespace cannot be created by regular gallery submissions.
-const seatInput=z.object({code:z.string(),editKey:z.string().regex(/^[0-9a-f]{64}$/).optional(),zone:z.number().int().min(0).max(5).optional(),nickname:z.string().trim().min(1).max(40).optional(),plan:design.optional()});
+const seatInput = z.object({
+  code: z.string(),
+  editKey: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  zone: z.number().int().min(0).max(5).optional(),
+  team: z.number().int().min(0).max(quota - 1).optional(),
+  nickname: z.string().trim().min(1).max(40).optional(),
+  plan: design.optional(),
+});
+
+function occupiedTeam(team: number) {
+  return new HttpError(409, `${team + 1}모둠에서 이미 이 구역을 선택한 친구가 있어요. 다른 구역을 골라 주세요.`);
+}
+
 export async function gardenRoom(request:Request){
- const {code:raw,editKey,zone,nickname,plan}=seatInput.parse(await readBody(request,256000));
+ const {code:raw,editKey,zone,team,nickname,plan}=seatInput.parse(await readBody(request,256000));
  const code=classCode(raw);
  const owner=editKey?hash(code+":"+editKey):"";
  const list=await execute("list",code);
@@ -162,6 +174,11 @@ export async function gardenRoom(request:Request){
  if(!bounds||project?.status!=="open")throw new HttpError(400,"구역 수업을 먼저 열어 주세요.");
  const mine=rows.find(r=>r.owner===owner);
  if(mine&&mine.zone!==zone)throw new HttpError(409,"이미 선택한 구역에서 이어서 꾸며 주세요.");
+ if (team !== undefined) {
+   if (mine && mine.seat !== team)
+     throw new HttpError(409, `처음 선택한 ${mine.seat + 1}모둠에서 이어서 꾸며 주세요.`);
+   if (!mine && rows.some(r => r.zone === zone && r.seat === team)) throw occupiedTeam(team);
+ }
  if(!bounds.outline)throw new HttpError(400,"정원 구역을 확인해 주세요.");
  if(plan){
   if(!mine||!plan.items.length||plan.place!==zone)throw new HttpError(400,"선택한 구역을 확인해 주세요.");
@@ -173,11 +190,16 @@ export async function gardenRoom(request:Request){
  }
  if(mine&&!plan)return reply({saved:true});
  for(let seat=0;seat<quota;seat++){
+ if(team!==undefined&&seat!==team)continue;
  if(mine?seat!==mine.seat:rows.some(r=>r.zone===zone&&r.seat===seat))continue;
  const id="garden:"+zone+":"+seat;
  const entry={id,studentSessionId:id,schoolProjectId:project.id,submittedAt:new Date().toISOString(),zone,seat,owner,nickname,plan};
  const result=await execute("submit",code,{entry,editHash:hash("edit:"+owner)});
- if(result.status===403)continue;
+ if(result.status===403){
+   // Another student may have claimed this team's seat since the list read.
+   if(team!==undefined)throw occupiedTeam(team);
+   continue;
+ }
  verify(result);return reply({saved:true});
  }
  throw new HttpError(409,"이 구역은 5명이 모두 찼어요. 다른 구역을 골라 주세요.");

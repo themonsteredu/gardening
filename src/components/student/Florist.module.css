@@ -13,7 +13,7 @@
   gap: 12px;
   flex-wrap: wrap;
 }
-.top span {
+.top > span {
   margin-left: auto;
 }
 .steps {
@@ -173,7 +173,7 @@
   .steps span {
     font-size: 13px;
   }
-  .top span {
+  .top > span {
     margin-left: 0;
   }
   .top {
@@ -588,10 +588,10 @@
   .wrap .top {
     gap: 7px;
   }
-  .top span {
+  .top > span {
     font-size: 14px;
   }
-  .top b {
+  .top > a b {
     font-size: 15px;
   }
 }
@@ -619,7 +619,7 @@
   .wrap .top button.legacy {
     font-size: 13px;
   }
-  .top span {
+  .top > span {
     flex: 1;
     font-size: 13px;
   }
@@ -634,7 +634,7 @@
   }
 }
 @media (max-width: 520px) {
-  .top span {
+  .top > span {
     flex-basis: 75%;
     order: 3;
   }
@@ -648,7 +648,7 @@
   .top {
     gap: 2px 8px;
   }
-  .top b {
+  .top > a b {
     font-size: 13px;
   }
   .wrap .top .legacy {
@@ -752,4 +752,113 @@
   pointer-events: none;
   background: center bottom/contain no-repeat;
   filter: drop-shadow(0 4px 4px #173c3359);
+}
+
+.teamPanel,
+.views {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.teamPanel {
+  justify-content: space-between;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid #d1dfd7;
+  border-radius: 14px;
+  background: #edf5ef;
+}
+.teamPanel strong {
+  font-size: 17px;
+}
+.teamPanel p {
+  font-size: 14px;
+  margin: 3px 0 0;
+}
+.teams {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  flex: 0 0 clamp(385px, 48%, 540px);
+}
+.teams button {
+  padding: 6px 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+}
+.teams small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.teams button[aria-pressed="true"],
+.teamPanel > button {
+  background: #075845;
+  color: #fff;
+  border-color: #075845;
+  box-shadow: none;
+}
+.compareTeams {
+  display: block;
+  color: #075845;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  font-size: 15px;
+  padding: 12px 6px;
+  background: #e4f7ef;
+  border-radius: 10px;
+  margin-top: 14px;
+}
+.compareTeams:hover {
+  text-decoration: underline;
+}
+.gallery {
+  margin-top: 24px;
+  scroll-margin-top: 14px;
+}
+.views {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .teamPanel {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 10px;
+    gap: 8px;
+  }
+  .teamPanel strong {
+    font-size: 15px;
+  }
+  .teamPanel p {
+    font-size: 13px;
+  }
+  .teams {
+    flex-basis: auto;
+    gap: 4px;
+  }
+  .teams button {
+    font-size: 14px;
+  }
+}
+@media (max-width: 540px) {
+  .top .views {
+    order: 5;
+    width: 100%;
+  }
+  .top .views .switchView {
+    order: 0;
+    flex: 1 auto;
+  }
+  .top .switchView button {
+    padding-inline: 6px;
+  }
+}
+@media print {
+  .compareTeams,
+  .views {
+    display: none;
+  }
 }

@@ -5,6 +5,7 @@ const paths = {
   front: officialPhoto,
   a: sceneUrl(0),
   b: sceneUrl(1),
+  d: sceneUrl(3),
   f: sceneUrl(5),
   nameplate: "/assets/schools/bongsun/nameplate.png",
   tree: "/assets/photoreal/large-tree-side.webp",

@@ -7,6 +7,22 @@ type XYZ = [number, number, number];
 type Quad = [number, number, number, number, number, number, number, number];
 type Batch = { xyz: number[]; uv: number[]; tint: number[]; indices: number[] };
 
+// Single windows and brick courses sampled separately at ground level. The
+// aerial photo only contains ~30 pixels per window when viewed on its own.
+const panes: [string, Quad][] = [
+  ["f", [535, 323, 843, 290, 842, 451, 543, 534]],
+  ["f", [892, 286, 1052, 269, 1050, 393, 892, 430]],
+  ["f", [1091, 266, 1184, 255, 1180, 355, 1086, 384]],
+  ["d", [838, 36, 1107, 0, 1098, 310, 836, 280]],
+  ["d", [441, 103, 575, 84, 575, 251, 441, 240]],
+  ["d", [647, 68, 773, 51, 772, 272, 647, 258]],
+  ["a", [534, 111, 757, 122, 757, 231, 538, 231]],
+  ["a", [799, 124, 949, 134, 949, 229, 798, 230]],
+];
+const courses: Quad[] = [
+  [14, 137, 409, 153, 410, 259, 14, 279],
+  [422, 158, 843, 170, 844, 240, 425, 257],
+];
 const classrooms: Quad[] = [
   [880, 373, 961, 382, 954, 445, 874, 435],
   [732, 358, 799, 365, 795, 424, 729, 414],
@@ -187,7 +203,93 @@ export function addSchoolBuildings(
         const sun =
           (front ? (main ? 1.08 : 0.84) : 0.88) *
           (0.98 + 0.04 * Math.cos(i * 3.73));
-        if (main && front) {
+        if (main && photos.get("f")?.naturalWidth) {
+          const width = span / 2;
+          const opening = width - 2.08;
+          // A recessed pair of windows per bay. Brick, glass and sills have
+          // distinct depths so the reveal moves correctly as the camera turns.
+          for (let k = 0; k < floors; k++) {
+            const bottom = k * 12;
+            const sill = bottom + (k === 0 ? 4.03 : 3.62);
+            const head = bottom + 11.47;
+            const light = sun * (k === 0 && front ? 0.63 : 1);
+            box(
+              plaster,
+              wall(u + width),
+              head + 0.25,
+              plane + sign * 0.29,
+              span,
+              0.55,
+              0.64,
+            );
+            for (let j = 0; j < 2; j++) {
+              const index = i * 2 + j;
+              const center = wall(u + width * (j + 0.5));
+              const seed = Math.sin(13.76 * index + 4.123 * k);
+              const choice =
+                k === 0 && front
+                  ? 6 + (index % 2)
+                  : Math.floor((1 + seed) * 2.99);
+              const [key, crop] = photos.get(panes[choice][0])?.naturalWidth
+                ? panes[choice]
+                : panes[(index + k) % 3];
+              const start = wall(u + width * j);
+              sheet(
+                "f",
+                courses[(i + j + k) % 2],
+                [start, sill, plane + sign * 0.34],
+                [sign * width, 0, 0],
+                [0, -(sill - bottom - (k === 0 ? 1.1 : 0)), 0],
+                light * 0.87,
+              );
+              sheet(
+                key,
+                crop,
+                [center - (sign * opening) / 2, head, faceZ],
+                [sign * opening, 0, 0],
+                [0, sill - head, 0],
+                light * (1.13 + 0.19 * seed),
+                0.91,
+              );
+              box(
+                0xe4ded2,
+                center,
+                sill,
+                plane + sign * 0.41,
+                opening + 0.58,
+                0.31,
+                0.86,
+              );
+              box(
+                0x513e32,
+                center,
+                sill - 0.21,
+                plane + sign * 0.39,
+                opening + 0.4,
+                0.13,
+                0.13,
+              );
+            }
+            const mid = wall(u + width);
+            box(
+              0x814a37,
+              mid,
+              (sill + head) / 2,
+              plane + sign * 0.17,
+              2.08,
+              head - sill,
+              0.38,
+            );
+            sheet(
+              "f",
+              [443, 336, 534, 327, 541, 528, 450, 555],
+              [mid - sign * 1.04, head, plane + sign * 0.39],
+              [sign * 2.08, 0, 0],
+              [0, sill - head, 0],
+              light * 0.85,
+            );
+          }
+        } else if (main && front) {
           const uid = [1, 0, 2, 0, 1, 2, 0, 1, 0, 2, 1, 0, 1][i];
           sheet(
             "front",
@@ -229,9 +331,9 @@ export function addSchoolBuildings(
         }
         // Narrow piers and projecting sills produce parallax at grazing angles.
         const middle = wall(u + span / 2);
-        if (!main || !front)
+        if (!main || (!front && !photos.get("f")?.naturalWidth))
           box(plaster, middle, h / 2, plane + sign * 0.27, 0.74, h, 0.45);
-        if (main && front)
+        if (main && front && !photos.get("f")?.naturalWidth)
           for (let level = 0; level < floors; level++) {
             box(
               0xd7d0bf,
@@ -280,10 +382,10 @@ export function addSchoolBuildings(
           h,
           0.92,
         );
-        if (wide && !corner) {
+        if (!corner && (wide || (main && i % 4 === 1))) {
           box(
-            0x657572,
-            X + sign * 1.25,
+            0x325c51,
+            X + sign * (wide ? 1.25 : 0.46),
             h / 2,
             plane + sign * 1.07,
             0.31,
@@ -292,8 +394,8 @@ export function addSchoolBuildings(
           );
           for (let k = 0; k < floors; k++)
             box(
-              0xb6b7ad,
-              X + sign * 1.25,
+              0x97a197,
+              X + sign * (wide ? 1.25 : 0.46),
               k * 12 + 2,
               plane + sign * 1.1,
               0.48,
@@ -401,18 +503,22 @@ export function addSchoolBuildings(
     if (ctx) {
       ctx.scale(deck.width / w, deck.height / d);
       ctx.translate(-x, -z);
-      ctx.fillStyle = "#388869";
+      ctx.fillStyle = "#43866f";
       ctx.fillRect(x, z, w, d);
       const grain = photos.get("concrete");
       if (grain?.naturalWidth) {
-        ctx.globalAlpha = 0.24;
+        ctx.globalAlpha = 0.52;
         ctx.globalCompositeOperation = "multiply";
         for (let i = 0; i < w; i += 60) ctx.drawImage(grain, x + i, z, 60, d);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
       }
-      ctx.fillStyle = "#10261f22";
-      for (let i = 4; i < w; i += 4) ctx.fillRect(x + i, z, 0.08, d);
+      for (let i = 0; i < w; i += 4) {
+        ctx.fillStyle = i % 12 === 0 ? "#dce3d008" : "#10261f07";
+        ctx.fillRect(x + i, z, 4, d);
+        ctx.fillStyle = "#10261f42";
+        ctx.fillRect(x + i, z, 0.12, d);
+      }
       ctx.lineWidth = 2.1;
       ctx.strokeStyle = "#10382b";
       ctx.shadowColor = "#0e241ce6";
@@ -465,12 +571,12 @@ export function addSchoolBuildings(
     for (let i = 1; i < 6; i++) {
       if (i === 3) continue;
       const start = x + (i * w) / 6;
-      box(0xb3b7ae, start, level + 0.39, cz, 20, 0.48, 6.45);
+      box(0x8a908a, start, level + 0.39, cz, 20, 0.48, 6.45);
       box(0xdde3de, start, level + 0.49, cz + 5, 0.53, 0.61, 7);
       for (let j = -1; j <= 1; j++) {
         const a = start + j * 5.65;
         if (ctx) ctx.fillRect(a - 1.9, cz - 2, 7, 7);
-        box(0xc7c9be, a, level + 2.52, cz, 4.9, 3.94, 5.2);
+        box(0xabaea4, a, level + 2.52, cz, 4.9, 3.94, 5.2);
         box(0x394b45, a, level + 2.4, cz - 2.66, 3.75, 3.36, 0.2);
         box(0x445651, a, level + 4.55, cz, 3.91, 0.32, 3.86);
         for (let k = 0; k < 5; k++)
