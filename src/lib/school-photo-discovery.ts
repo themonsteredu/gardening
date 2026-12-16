@@ -222,6 +222,59 @@ export async function discoverSchoolName(site: URL, signal: AbortSignal) {
     .match(/[가-힣a-zA-Z\d·]{1,45}(?:초등학교|중학교|고등학교)/)?.[0];
 }
 
+// Gwangju/Jeonnam's new school sites insert the main photograph after
+// loading the page. Read only the same school's public main-page visuals.
+// No script execution, gallery, noticeboard or login data is needed.
+export function visualPage(html: string, base: URL) {
+  if (
+    !/^[a-z0-9-]+\.jge\.(?:es|ms|hs|sc)\.kr$/i.test(base.hostname) ||
+    !/<div\b[^>]{0,120}\bid=['"]react-root['"]/i.test(html)
+  )
+    return;
+  const id = html.match(/\bwindow\.sysId\s*=\s*["']([a-z0-9_-]{2,64})["']/i)?.[1];
+  if (!id || base.pathname !== "/" + id + "/main.do") return;
+  return new URL("/" + id + "/builder/info.do", base);
+}
+
+export function schoolVisuals(data: unknown, page: URL) {
+  const id = page.pathname.split("/")[1];
+  const photos: ReturnType<typeof homepageImageCandidates> = [];
+  const record = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === "object" && !Array.isArray(v);
+  function visit(node: unknown, depth: number) {
+    if (!record(node) || depth > 10 || photos.length >= 3) return;
+    const attrs = node.attributes;
+    if (
+      typeof node.type === "string" &&
+      /^visual-\d+$/.test(node.type) &&
+      record(attrs) &&
+      attrs.sysId === id &&
+      Array.isArray(attrs.items)
+    ) {
+      for (const item of attrs.items.slice(0, 4)) {
+        if (
+          !record(item) ||
+          typeof item.src !== "string" ||
+          !item.src.startsWith("/upload/" + id + "/builder/") ||
+          !/^\/upload\/[a-z0-9_-]+\/builder\/[a-z\d_-]{3,200}\.(?:jpe?g|png|webp)$/i.test(item.src) ||
+          (typeof item.alt === "string" && exclude.test(item.alt))
+        )
+          continue;
+        const url = new URL(item.src, page).href;
+        if (!photos.some((p) => p.url === url))
+          photos.push({ url, label: "학교 홈페이지 대표 사진 후보", score: 4 });
+      }
+    }
+    if (Array.isArray(node.components))
+      node.components.slice(0, 100).forEach((child) => visit(child, depth + 1));
+  }
+  if (record(data) && data.resultAt === "Y" && record(data.wbldData) && Array.isArray(data.wbldData.pages)) {
+    for (const p of data.wbldData.pages.slice(0, 4))
+      if (record(p) && p.type === "main") visit(p.component, 0);
+  }
+  return photos.slice(0, 3);
+}
+
 export type SchoolPhoto = { url: string; originalUrl: string; label: string };
 export async function discoverSchoolPhotos(homepage: string, signal: AbortSignal): Promise<SchoolPhoto[]> {
   const home = schoolUrl(homepage);
@@ -234,6 +287,21 @@ export async function discoverSchoolPhotos(homepage: string, signal: AbortSignal
     page = await readSchoolResource(next, 680_000, signal);
     html = htmlText(page);
     candidates = homepageImageCandidates(html, page.url);
+  }
+  const pageData = visualPage(html, page.url);
+  if (pageData) {
+    try {
+      const visualData = await readSchoolResource(pageData, 500_000, signal);
+      if (visualData.url.href === pageData.href) {
+        const visual = schoolVisuals(JSON.parse(htmlText(visualData)), page.url);
+        candidates = [...visual, ...candidates.filter((v) => !visual.some((p) => p.url === v.url))].slice(
+          0,
+          4,
+        );
+      }
+    } catch {
+      /* A static school photo may still be available. */
+    }
   }
   const images = await Promise.allSettled(
     candidates.map(async (item) => {

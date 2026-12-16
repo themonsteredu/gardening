@@ -153,6 +153,7 @@ it("keeps a rejected homepage candidate out of the class even if satellite evide
   });
   const draft = await makeSchoolDraft(seoul);
   expect(draft.source).toBe("none");
+  expect(draft.photos).toEqual([]);
   expect(draft.campus.frontPhoto).toBeUndefined();
   expect(draft.zoneMode).toBe("manual");
   expect(draft.satelliteNote).toBe(analysis.satelliteNote);

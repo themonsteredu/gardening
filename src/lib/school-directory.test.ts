@@ -102,3 +102,32 @@ describe("national school directory", () => {
     ]);
   });
 });
+
+it("reads new school front-page photos only from the matching public visual widget", () => {
+  const base = new URL("https://nexample.jge.es.kr/example_es/main.do");
+  const html = `<script>window.sysId='example_es';</script><div id="react-root"></div>`;
+  expect(discovery.visualPage(html, base)?.href).toBe(
+    "https://nexample.jge.es.kr/example_es/builder/info.do",
+  );
+  expect(discovery.visualPage(html, new URL("/another/main.do", base))).toBeUndefined();
+  const attributes = {
+    sysId: "example_es",
+    items: [
+      { src: "/upload/example_es/builder/img_src-01.png", alt: "비주얼 이미지" },
+      { src: "/upload/other/builder/img_src-02.png" },
+      { src: "https://example.com/ad.jpg" },
+      { src: "/upload/example_es/builder/../test.jpg" },
+      { src: "/upload/example_es/builder/skip.jpg", alt: "졸업식" },
+    ],
+  };
+  const component = {
+    components: [
+      { type: "visual-02", attributes },
+      { type: "gallery", attributes },
+    ],
+  };
+  const data = { resultAt: "Y", wbldData: { pages: [{ type: "main", component }] } };
+  expect(discovery.schoolVisuals(data, base).map((p) => p.url)).toEqual([
+    "https://nexample.jge.es.kr/upload/example_es/builder/img_src-01.png",
+  ]);
+});

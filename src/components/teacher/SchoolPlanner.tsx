@@ -54,7 +54,7 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
               ? "선생님이 고른 사진"
               : source === "live"
                 ? "AI가 홈페이지에서 선택한 전경"
-                : photos.length
+                : photos.length || (analyzed && photoNote)
                   ? "전경으로 확인된 사진이 없어요."
                   : "홈페이지에서 전경 사진을 가져오지 못했어요."}
         </p>
@@ -709,7 +709,7 @@ export function SchoolPlanner() {
                       </>
                     ) : (
                       <>
-                        <h2>학교 전경이 한 장 더 필요해요</h2>
+                        <h2>화단이 보이는 전경 한 장이 필요해요</h2>
                         <p>
                           학생 얼굴이 나오지 않고 건물 아래 화단과 땅이 보이는
                           가로 사진을 골라 주세요.

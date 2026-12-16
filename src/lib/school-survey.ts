@@ -56,7 +56,7 @@ async function evidence(school: DirectorySchool) {
         .catch(() => null)
     : null;
   const live = school.homepage
-    ? discoverSchoolPhotos(school.homepage, AbortSignal.timeout(12000)).catch(
+    ? discoverSchoolPhotos(school.homepage, AbortSignal.timeout(21000)).catch(
         () => [],
       )
     : [];
@@ -129,17 +129,24 @@ export async function makeSchoolDraft(
   const chosen = result?.photoIndex ?? -1;
   // A rejected arbitrary banner is never automatically sent into a class.
   const photoIndex =
-    preset && local ? 0 : chosen >= 0 ? chosen : local || photo ? 0 : -1;
+    preset && local
+      ? 0
+      : chosen >= 0
+        ? chosen
+        : local || (photo && !result)
+          ? 0
+          : -1;
   const selected = photos[photoIndex];
   const stored = photoIndex === 0 && local;
   const vision = selected && chosen === photoIndex ? result : null;
-  const source = photo
-    ? "teacher"
-    : stored
-      ? "stored"
-      : selected
-        ? "live"
-        : "none";
+  const source =
+    photo && selected
+      ? "teacher"
+      : stored
+        ? "stored"
+        : selected
+          ? "live"
+          : "none";
   const { zones: proposed, divided } = prepareZones(vision?.areas ?? []);
   let zones = proposed;
   let zoneMode: SchoolDraft["zoneMode"] = divided
@@ -177,8 +184,9 @@ export async function makeSchoolDraft(
     school,
     location,
     satellite,
-    photos,
-    photoIndex,
+    // Do not show rejected homepage portraits or posters as alternative classroom photos.
+    photos: result ? (selected ? [selected] : []) : photos,
+    photoIndex: result && selected ? 0 : photoIndex,
     source,
     analyzed: !!result,
     photoNote: result?.photoNote ?? "",
