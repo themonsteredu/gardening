@@ -1,0 +1,52 @@
+.controls {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 13px;
+  border: 1px solid #ffffffbd;
+  color: #fff;
+  background: #123d32f5;
+  box-shadow: 0 2px 10px #071f1961;
+  user-select: none;
+  touch-action: manipulation;
+  cursor: default;
+}
+.controls output {
+  text-align: center;
+  white-space: nowrap;
+  min-width: 61px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.controls b {
+  font-size: 15px;
+}
+.controls[data-size-controls] button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  margin: 0;
+  color: #104c3e;
+  background: white;
+  border: none;
+  border-radius: 10px;
+  font:
+    600 24px/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.controls[data-size-controls] button:enabled:hover {
+  background: #cdf4dc;
+}
+.controls[data-size-controls] button:focus-visible {
+  outline: 3px solid #fad582;
+}
+.controls[data-size-controls] button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}

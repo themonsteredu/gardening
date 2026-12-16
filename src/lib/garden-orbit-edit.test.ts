@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
-import { groundAnchor, groundFrame, groundY, onGround } from "./campus-tour";
+import {
+  groundAnchor,
+  groundFrame,
+  groundY,
+  onGround,
+  tourZones,
+} from "./campus-tour";
 import {
   gardenBeds,
   isCutaway,
@@ -9,7 +15,7 @@ import {
   projectOrbit,
 } from "./garden-orbit";
 import { bedPolygon, hitOrbitItem, orbitToGarden } from "./garden-orbit-edit";
-import { type Plan } from "./florist";
+import { fits, type Plan } from "./florist";
 
 const tree = { kind: 0, x: 0.5, y: 0.9, size: 0.4 };
 const plan: Plan = { ...groundFrame, place: 5, mood: 0, items: [tree] };
@@ -52,8 +58,17 @@ it("draws the same corners used for placement, rejects taps outside, and clamps 
     for (const corner of polygon) {
       const p = orbitToGarden(camera, place, corner)!;
       expect(onGround(place, p)).toBe(true);
-      expect(Math.min(p.x, 1 - p.x)).toBeCloseTo(0);
-      expect(Math.min(p.y - groundY(place, p.x), 1 - p.y)).toBeCloseTo(0);
+      const zone = tourZones[place];
+      // A bed corner is a soil landmark, not a corner of the photograph.
+      expect(
+        zone.outline!.some(
+          (v) =>
+            Math.hypot(
+              zone.x + v.x * zone.w - p.x,
+              zone.y + v.y * zone.h - p.y,
+            ) < 1e-9,
+        ),
+      ).toBe(true);
     }
     const off = projectOrbit(camera, l - 8, 1.1, b + 1);
     expect(orbitToGarden(camera, place, off)).toBeNull();
@@ -220,3 +235,68 @@ it.each([undefined, 210])(
     expect(isCutaway(gym, "gym")).toBe(true);
   },
 );
+
+it("keeps every 3D planting point on photo soil, including the borders of oblique beds", () => {
+  for (const [place, [left, top, right, bottom]] of gardenBeds.entries()) {
+    const camera = {
+      ...orbitCamera(1024, 640, 26, 35, 1, place),
+      distance: 185,
+    };
+    const zone = tourZones[place];
+    for (let i = 0; i <= 10; i++)
+      for (let j = 0; j <= 10; j++) {
+        const x = left + ((right - left) * i) / 10,
+          z = top + ((bottom - top) * j) / 10;
+        const p = orbitToGarden(
+          camera,
+          place,
+          projectOrbit(camera, x, 1.1, z),
+        )!;
+        expect(onGround(place, p)).toBe(true);
+        expect(
+          fits(zone, {
+            x: (p.x - zone.x) / zone.w,
+            y: (p.y - zone.y) / zone.h,
+            size: 0,
+          }),
+        ).toBe(true);
+        const [root] = mapGarden({
+          ...plan,
+          place,
+          items: [{ ...tree, ...p }],
+        });
+        expect(root.x).toBeCloseTo(x, 9);
+        expect(root.z).toBeCloseTo(z, 9);
+      }
+  }
+});
+
+it("separates the two front pines in C and places both above the curb", () => {
+  const cam = orbitCamera(900, 500, 90, 58, 1, 2);
+  const [l, t, r, b] = gardenBeds[2];
+  const pines = [0.44, 0.5].map(
+    (f) =>
+      orbitToGarden(
+        cam,
+        2,
+        projectOrbit(cam, l + 0.975 * (r - l), 1.1, b - (b - t) * f),
+      )!,
+  );
+  expect(pines[0].x).toBeLessThan(pines[1].x - 0.04);
+  for (const p of pines) {
+    expect(p.y * 338).toBeGreaterThan(304);
+    expect(p.y * 338).toBeLessThan(317);
+  }
+});
+
+it("keeps a photo placement on the paved side of F without moving its root", () => {
+  const paving = { ...tree, x: 0.89, y: 0.81 };
+  const saved = { ...plan, items: [paving] };
+  const [root] = mapGarden(saved);
+  expect(root.x).toBeGreaterThan(gardenBeds[5][2]);
+  const pixel = projectOrbit(view, root.x, 1.1, root.z);
+  expect(hitOrbitItem(view, saved, pixel, 1)).toBe(0);
+  expect(orbitToGarden(view, 5, pixel)?.x).toBeCloseTo(paving.x, 9);
+  expect(orbitToGarden(view, 5, pixel)?.y).toBeCloseTo(paving.y, 9);
+  expect(saved.items).toEqual([paving]);
+});

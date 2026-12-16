@@ -489,7 +489,7 @@
   border: 1px solid #d2e2d6;
   border-radius: 13px;
   display: grid;
-  grid-template-columns: auto 1fr 1fr auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   gap: 18px;
   margin-top: 10px;
   align-items: center;
@@ -507,6 +507,24 @@
   min-width: 0;
   min-height: 32px;
   touch-action: none;
+}
+.wrap .adjust label.sizeNumber {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.wrap .sizeNumber input {
+  width: 66px;
+  min-height: 40px;
+  color: #124f3e;
+  background: white;
+  border: 1px solid #b3cbbd;
+  border-radius: 9px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  padding: 4px;
+  touch-action: manipulation;
 }
 .adjust output {
   float: right;

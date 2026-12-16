@@ -1,5 +1,5 @@
-import { groundY, expandPlan } from "./campus-tour";
-import { clamp, type Plan } from "./florist";
+import { groundY, expandPlan, moveOnGround, tourZones } from "./campus-tour";
+import { type Point, type Plan } from "./florist";
 
 // Coordinates of the six teaching beds in the local axes of CampusLocator's
 // building group. The oblique photos are illustrations, not surveyed locations.
@@ -34,27 +34,141 @@ export type OrbitCamera = {
   editBed?: number;
 };
 export const normalizeAngle = (angle: number) => ((angle % 360) + 360) % 360;
-export const viewForBed = (i: number) => (i === 2 ? 90 : i >= 3 ? 180 : 0);
+export const viewForBed = (i: number) => (i === 2 ? 90 : i === 0 ? 0 : 180);
 export function centerOfBed(place: number) {
   const [x, z, right, bottom] = gardenBeds[place];
   return { x: (x + right) / 2, z: (z + bottom) / 2 };
 }
+// The photo of each bed may crop one or two corners. Pair every vertex of
+// its measured soil outline (campus-tour) with a position on the rectangle
+// seen facing the bed. The gym faces the back of the school, as in its photo.
+const bedEdges: [number, number][][] = [
+  [
+    [0, 0],
+    [1, 0],
+    [1, 0.2],
+    [1, 1],
+    [0.34, 1],
+    [0, 1],
+  ],
+  [
+    [0, 0],
+    [1, 0],
+    [1, 0.4],
+    [1, 1],
+    [0, 1],
+  ],
+  [
+    [0, 0.62],
+    [0, 0],
+    [1, 0],
+    [1, 0.42],
+    [1, 1],
+    [0, 1],
+  ],
+  [
+    [0, 0],
+    [0.22, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ],
+  [
+    [0, 0],
+    [0.22, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [0, 0.8],
+  ],
+  [
+    [0, 0],
+    [0.8, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ],
+];
+
+const bedMaps = tourZones.map((zone, place) => {
+  const photo = zone.outline!.map((p) => ({
+    x: zone.x + p.x * zone.w,
+    y: zone.y + p.y * zone.h,
+  }));
+  const bed = bedEdges[place].map(([x, y]) => {
+    if (place === 0) return { x: 1 - x, y: 1 - y };
+    if (place === 2) return { x: y, y: 1 - x };
+    return { x, y };
+  });
+  const center = { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 };
+  const mid = { x: 0.5, y: 0.5 };
+  const [l, t, r, b] = gardenBeds[place];
+  // Only the photo tool can deliberately reach across a path. Keep those
+  // saved positions just past the matching edge in the 3D view. A bounded
+  // extension prevents an off-axis photo from spilling onto another bed.
+  const margin = (2 * 0.8) / Math.max(r - l, b - t);
+  return { photo, bed, center, mid, margin };
+});
+
+// Corresponding triangles share a center and one outline edge. Barycentric
+// interpolation works in either direction, including oblique and clipped views.
+function transfer(place: number, p: Point, toPhoto: boolean): Point | null {
+  const { photo, bed, center, mid, margin } = bedMaps[place];
+  const src = toPhoto ? bed : photo,
+    dst = toPhoto ? photo : bed;
+  const origin = toPhoto ? mid : center,
+    target = toPhoto ? center : mid;
+  const dx = p.x - origin.x,
+    dy = p.y - origin.y;
+  for (let i = 0; i < src.length; i++) {
+    const j = (i + 1) % src.length;
+    const ax = src[i].x - origin.x,
+      ay = src[i].y - origin.y,
+      bx = src[j].x - origin.x,
+      by = src[j].y - origin.y;
+    const area = ax * by - ay * bx;
+    const a = (dx * by - dy * bx) / area,
+      b = (dy * ax - dx * ay) / area;
+    if (a < -1e-9 || b < -1e-9) continue;
+    const radius = a + b;
+    let factor = 1;
+    if (radius > 1) {
+      const excess = radius - 1;
+      if (toPhoto && excess >= margin) return null;
+      const extension = toPhoto
+        ? excess / (margin - excess)
+        : (margin * excess) / (1 + excess);
+      factor = (1 + extension) / radius;
+    }
+    return {
+      x:
+        target.x +
+        factor * (a * (dst[i].x - target.x) + b * (dst[j].x - target.x)),
+      y:
+        target.y +
+        factor * (a * (dst[i].y - target.y) + b * (dst[j].y - target.y)),
+    };
+  }
+  return null;
+}
+export function bedToPhoto(place: number, p: Point) {
+  const hit = transfer(place, p, true);
+  if (
+    !hit ||
+    hit.x < -1e-9 ||
+    hit.x > 1 + 1e-9 ||
+    hit.y > 1 + 1e-9 ||
+    hit.y < groundY(place, hit.x) - 1e-9
+  )
+    return null;
+  return moveOnGround(place, hit);
+}
+
 export function mapGarden(plan: Plan): OrbitItem[] {
   const p = expandPlan(plan),
     [left, top, right, bottom] = gardenBeds[p.place];
   return p.items.map((item) => {
-    const horizon = groundY(p.place, item.x);
-    const depth = clamp((item.y - horizon) / (1 - horizon));
-    let u = item.x,
-      v = depth;
-    if (p.place <= 1) {
-      u = 1 - item.x;
-      v = 1 - depth;
-    }
-    if (p.place === 2) {
-      u = depth;
-      v = 1 - item.x;
-    }
+    const { x: u, y: v } = transfer(p.place, item, false)!;
     return {
       kind: item.kind,
       place: p.place,

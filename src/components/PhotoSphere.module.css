@@ -28,7 +28,7 @@
   height: 100%;
   pointer-events: none;
 }
-.viewer .scene button,
+.viewer .scene > button,
 .viewer .scene .tag {
   position: absolute;
   padding: 8px 12px;
@@ -60,7 +60,7 @@
   color: #17362c;
   cursor: pointer;
 }
-.viewer .scene button:hover {
+.viewer .scene > button:hover {
   background: #11382e;
   color: white;
 }
@@ -184,7 +184,7 @@ button.launch:hover {
   pointer-events: none;
   filter: drop-shadow(0 1px 2px #183c32);
 }
-.viewer .scene button,
+.viewer .scene > button,
 .viewer .scene .tag {
   z-index: 2;
 }

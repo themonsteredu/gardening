@@ -4,8 +4,10 @@ import { POST } from "@/app/api/florist/route";
 import { rm } from "node:fs/promises";
 import * as classes from "@/lib/school-class-server";
 import { sceneUrl, tourZones } from "@/lib/campus-tour";
+import { applyGardenLighting } from "./garden-relight";
+import { bedToPhoto } from "./garden-orbit";
 import { BONGSUN_CAMPUS } from "@/lib/campus-model";
-it("sends a decorated crop and pastes the generated image only inside the student's area", async () => {
+it("protects the custom school crop and the shade tree if the model returns solid red", async () => {
   const make = (background: string) =>
     sharp({ create: { width: 200, height: 200, channels: 3, background } })
       .png()
@@ -79,7 +81,9 @@ it("sends a decorated crop and pastes the generated image only inside the studen
       }
     expect(changedOutside).toBe(0);
     expect(bytes[(70 * 200 + 70) * 3 + 1]).toBe(255);
-    expect(bytes[(100 * 200 + 100) * 3 + 1]).toBeLessThan(20);
+    const p = (100 * 200 + 100) * 3;
+    expect(bytes[p + 1]).toBeGreaterThan(bytes[p]);
+    expect(bytes[p + 1]).toBeLessThan(220);
   } finally {
     read.mockRestore();
     vi.unstubAllGlobals();
@@ -163,7 +167,10 @@ it("uses the chosen courtyard scene of a new Bongsun class without a front photo
     const x = Math.floor(width * (zone.x + item.x * zone.w));
     const y = Math.floor(height * (zone.y + item.y * zone.h));
     const offset = (y * width + x) * 3;
-    expect([...after.data.subarray(offset, offset + 3)]).toEqual([255, 0, 0]);
+    expect(after.data.subarray(offset, offset + 3)).not.toEqual(
+      before.data.subarray(offset, offset + 3),
+    );
+    expect(after.data[offset + 1]).toBeGreaterThan(after.data[offset]);
   } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -240,10 +247,16 @@ it("anchors enlarged trees over the F paving and only edits silhouettes and grou
         (Math.floor(y * info.height) * info.width + Math.floor(x * info.width));
       return [...buf.subarray(offset, offset + 3)];
     };
-    expect(pixel(0.89, 0.81)).toEqual([255, 0, 0]);
-    expect(pixel(0.01, 0.99)).toEqual([255, 0, 0]);
+    for (const [x, y] of [
+      [0.89, 0.81],
+      [0.01, 0.99],
+    ]) {
+      expect(pixel(x, y)).not.toEqual(pixel(x, y, before));
+      expect(pixel(x, y)).not.toEqual([255, 0, 0]);
+    }
     // Tall foliage must survive above the old fixed bed and across the image edge.
-    expect(pixel(0.89, 0.39)[0]).toBeGreaterThan(245);
+    expect(pixel(0.89, 0.39)).not.toEqual(pixel(0.89, 0.39, before));
+    expect(pixel(0.89, 0.39)[1]).toBeGreaterThan(pixel(0.89, 0.39)[0]);
     for (const [x, y] of [
       [0.5, 0.81],
       [0.1, 0.3],
@@ -259,7 +272,8 @@ it("anchors enlarged trees over the F paving and only edits silhouettes and grou
       .removeAlpha()
       .raw()
       .toBuffer();
-    expect(pixel(0.89, 0.81, small)).toEqual([255, 0, 0]);
+    expect(pixel(0.89, 0.81, small)).not.toEqual(pixel(0.89, 0.81, before));
+    expect(pixel(0.89, 0.81, small)).not.toEqual([255, 0, 0]);
     expect(pixel(0.89, 0.39, small)).toEqual(pixel(0.89, 0.39, before));
     expect(fake).toHaveBeenCalledTimes(2);
   } finally {
@@ -329,16 +343,22 @@ it("renders long gravel strokes with all dabs under plants and limits actual req
       .raw()
       .toBuffer({ resolveWithObject: true });
     // Check the beginning and the end, across the batch boundary, and a clear row.
-    const at = (x: number, y: number) => {
+    const before = await sharp("public" + sceneUrl(5))
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    const at = (x: number, y: number, source = data) => {
       const i =
         (Math.floor(y * info.height) * info.width +
           Math.floor(x * info.width)) *
         3;
-      return [...data.subarray(i, i + 3)];
+      return [...source.subarray(i, i + 3)];
     };
-    expect(at(0.3, 0.81)).toEqual([255, 0, 0]);
-    expect(at(0.86, 0.81)).toEqual([255, 0, 0]);
-    expect(at(0.3, 0.72)).not.toEqual([255, 0, 0]);
+    for (const x of [0.3, 0.86]) {
+      expect(at(x, 0.81)).not.toEqual(at(x, 0.81, before));
+      expect(at(x, 0.81)).not.toEqual([255, 0, 0]);
+    }
+    expect(at(0.3, 0.72)).toEqual(at(0.3, 0.72, before));
   } finally {
     read.mockRestore();
     vi.unstubAllGlobals();
@@ -435,6 +455,135 @@ it("rotates trees clockwise around their bases in both the edit mask and final c
       expect(pixel(x + dx, y + dy)).toEqual({ alpha: 0, changed: true });
       expect(pixel(x, y - trunk * 4)).toEqual({ alpha: 255, changed: false });
     }
+  } finally {
+    read.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("takes local light from the AI guide without replacing texture or extending coverage", async () => {
+  const width = 140,
+    height = 64;
+  const pixels = width * height;
+  const coverage = Buffer.alloc(pixels);
+  const rgb = Buffer.alloc(pixels * 3);
+  const guide = Buffer.alloc(pixels * 3);
+  for (let k = 0; k < pixels; k++) {
+    const x = k % width;
+    coverage[k] = x < 5 ? 0 : 255;
+    for (let c = 0; c < 3; c++) {
+      rgb[k * 3 + c] = x % 2 === 0 ? 100 : 150;
+      guide[k * 3 + c] = x < 50 ? 155 : x < 95 ? 95 : c === 0 ? 255 : 0;
+    }
+  }
+  const result = await sharp(
+    await applyGardenLighting({ width, height, coverage, rgb }, guide),
+  )
+    .raw()
+    .toBuffer();
+  const at = (x: number) => result[(width * 30 + x) * 3];
+  expect(at(2)).toBe(100);
+  expect(at(28)).toBeGreaterThan(110);
+  expect(at(29) - at(28)).toBeGreaterThan(40);
+  expect(at(76)).toBeLessThan(90);
+  expect(at(118)).toBe(100);
+  expect(at(119)).toBe(150);
+});
+
+it("keeps both C pines and fine gravel in place even if the guide removes the entire garden", async () => {
+  const project = {
+    status: "open",
+    campusTour: "bongsun-v1",
+    sharedClass: true,
+    zones: tourZones,
+  };
+  const read = vi
+    .spyOn(classes, "readSchoolClass")
+    .mockImplementation(async () => Response.json({ project }));
+  vi.stubEnv("OPENAI_API_KEY", "fixture");
+  try {
+    const place = 2;
+    const source = "public" + sceneUrl(place);
+    const {
+      data: before,
+      info: { width, height },
+    } = await sharp(source)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const blank = await sharp(source)
+      .extend({
+        top: Math.round((width - height) / 2),
+        bottom: Math.floor((width - height) / 2),
+        extendWith: "copy",
+      })
+      .resize({ width })
+      .png()
+      .toBuffer();
+    const pins = [0.45, 0.51].map((u) => ({
+      ...bedToPhoto(place, { x: 0.95, y: 1 - u })!,
+      kind: 10,
+      size: 0.38,
+    }));
+    const path = Array.from({ length: 16 }, (_, i) => ({
+      ...bedToPhoto(place, { x: 0.91, y: 0.39 - i * 0.019 })!,
+      kind: 18,
+      stroke: 1,
+      size: 0.13,
+    }));
+    const fake = vi.fn(async (_url: string, init: RequestInit) => {
+      const prompt = String((init.body as FormData).get("prompt"));
+      expect(prompt).toContain("2 × Korean pine tree");
+      expect(prompt).toContain("fine gravel");
+      return Response.json({ data: [{ b64_json: blank.toString("base64") }] });
+    });
+    vi.stubGlobal("fetch", fake);
+    const res = await POST(
+      new Request("http://localhost/api/florist", {
+        method: "POST",
+        body: JSON.stringify({
+          code: "SCHOOLC",
+          session: crypto.randomUUID(),
+          plan: {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            mood: 0,
+            place,
+            items: [...pins, ...path],
+          },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(fake).toHaveBeenCalledOnce();
+    const after = await sharp(Buffer.from(await res.arrayBuffer()))
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    const changed = (x: number, y: number) => {
+      const i = (Math.floor(y * height) * width + Math.floor(x * width)) * 3;
+      return [0, 1, 2].reduce(
+        (total, c) => total + Math.abs(after[i + c] - before[i + c]),
+        0,
+      );
+    };
+    for (const p of pins) {
+      expect(p.y).toBeLessThan(0.94);
+      expect(changed(p.x, p.y)).toBeGreaterThan(10);
+      const trunk = Array.from({ length: 23 }, (_, i) =>
+        changed(p.x + (i - 11) / width, p.y - 0.073),
+      );
+      expect(Math.max(...trunk)).toBeGreaterThan(45);
+    }
+    expect(changed((pins[0].x + pins[1].x) / 2, pins[0].y - 0.075)).toBe(0);
+    for (const p of path) {
+      expect(changed(p.x, p.y)).toBeGreaterThan(10);
+      expect(changed(p.x, p.y + 0.07)).toBe(0);
+    }
+    expect(changed(0.46, 0.985)).toBe(0);
   } finally {
     read.mockRestore();
     vi.unstubAllGlobals();

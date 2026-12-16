@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import path from "node:path";
 import { z } from "zod";
+import { prepareLayout, applyGardenLighting } from "@/lib/garden-relight";
 import { readSchoolClass } from "@/lib/school-class-server";
 import {
   groundAnchor,
@@ -17,7 +18,6 @@ import {
   type Zone,
   asset,
   design,
-  isTree,
   isGravel,
   moods,
   palette,
@@ -32,37 +32,6 @@ const schema = z.object({
 const usage = new Map<string, number>();
 const error = (message: string, status = 400) =>
   Response.json({ error: message }, { status });
-// Foliage is allowed to overlap the backdrop. Only its visible silhouette
-// and a small contact shadow on the ground may change in the final image.
-function groundAlpha(plan: Plan, marks: Buffer, width: number, height: number) {
-  const alpha = Buffer.alloc(width * height);
-  for (let i = 0; i < alpha.length; i++) alpha[i] = marks[4 * i + 3];
-  for (const item of plan.items) {
-    if (isGravel(item.kind)) continue;
-    const cx = item.x * width,
-      cy = item.y * height;
-    const size = groundSize(item) * height;
-    const rx = size * (isTree(item.kind) ? 0.2 : 0.38),
-      ry = size * 0.065;
-    const left = Math.max(0, Math.floor(cx - rx)),
-      right = Math.min(width, Math.ceil(cx + rx));
-    const top = Math.max(0, Math.floor(cy - ry)),
-      bottom = Math.min(height, Math.ceil(cy + ry));
-    for (let y = top; y < bottom; y++)
-      for (let x = left; x < right; x++) {
-        const t = 1 - ((x + 0.5 - cx) / rx) ** 2 - ((y + 0.5 - cy) / ry) ** 2;
-        if (
-          t <= 0 ||
-          !onGround(plan.place, { x: (x + 0.5) / width, y: (y + 0.5) / height })
-        )
-          continue;
-        const i = y * width + x;
-        alpha[i] = Math.max(alpha[i], Math.round(255 * Math.min(1, t * 1.4)));
-      }
-  }
-  return alpha;
-}
-
 function bedAlpha(
   d: Plan,
   outline: NonNullable<Zone["outline"]>,
@@ -210,16 +179,10 @@ export async function POST(req: Request) {
       })
       .png()
       .toBuffer();
-    const scale = 1024 / side;
-    const context = await sharp(crop).resize(1024, 1024).png().toBuffer();
     if (!width || !height) return error("사진이 너무 작아요.");
-    // Composite at photo resolution for the ground view so clipped trees
-    // and their mask share exactly the same silhouette at every edge.
-    const raw = {
-      width: ground ? width : 1024,
-      height: ground ? height : 1024,
-      channels: 4 as const,
-    };
+    // Use native pixel coordinates throughout. Only the request sent to the
+    // image service is scaled, after the layers are aligned.
+    const raw = { width, height, channels: 4 as const };
     let marks: Buffer = Buffer.alloc(raw.width * raw.height * 4);
     // A brush can make hundreds of dabs. Reuse decoded sprites by pixel size
     // and bound temporary memory independently of the number of dabs.
@@ -252,8 +215,7 @@ export async function POST(req: Request) {
         1,
         Math.round(
           (ground ? groundSize(item) : tour ? itemScale(item) : item.size) *
-            Math.min(width, height) *
-            (ground ? 1 : scale),
+            Math.min(width, height),
         ),
       );
       const rotation = (item.rotation ?? 0) % 360;
@@ -289,8 +251,8 @@ export async function POST(req: Request) {
       // rotated offset to keep the plant base at the student's chosen point.
       const radians = (rotation * Math.PI) / 180;
       const offset = ground ? side * (groundAnchor(item.kind) - 0.5) : 0;
-      const cx = ground ? item.x * width : (px + item.x * width) * scale;
-      const cy = ground ? item.y * height : (py + item.y * height) * scale;
+      const cx = item.x * width;
+      const cy = item.y * height;
       batch.push({
         input: icon.data,
         raw: { width: icon.info.width, height: icon.info.height, channels: 4 },
@@ -301,22 +263,25 @@ export async function POST(req: Request) {
       if (batch.length >= 192 || batchBytes >= memoryBudget) await flush();
     }
     await flush();
-    const alpha = ground
-      ? groundAlpha(d, marks, width, height)
-      : bedAlpha(d, zone.outline, width, height, W, H);
-    const overlay = sharp(marks, { raw });
-    if (ground)
-      overlay.resize(Math.round(width * scale), Math.round(height * scale));
-    const layers = [
-      {
-        input: await overlay.png().toBuffer(),
-        left: ground ? Math.round(px * scale) : 0,
-        top: ground ? Math.round(py * scale) : 0,
-      },
-    ];
+    const base = await sharp(original.data)
+      .extract({ left, top, width, height })
+      .removeAlpha()
+      .toColourspace("srgb")
+      .raw()
+      .toBuffer();
+    const layout = prepareLayout(
+      d,
+      base,
+      marks,
+      width,
+      height,
+      tour,
+      ground,
+      ground ? undefined : bedAlpha(d, zone.outline, width, height, W, H),
+    );
     const cutout = Buffer.alloc(width * height * 4, 255);
-    for (let i = 0; i < alpha.length; i++)
-      cutout[i * 4 + 3] = alpha[i] > 0 ? 255 : 0;
+    for (let i = 0; i < layout.coverage.length; i++)
+      cutout[i * 4 + 3] = layout.coverage[i] ? 255 : 0;
     const mask = await sharp({
       create: {
         width: side,
@@ -337,7 +302,18 @@ export async function POST(req: Request) {
       .png()
       .toBuffer();
     const maskFile = await sharp(mask).resize(1024, 1024).png().toBuffer();
-    const input = await sharp(context).composite(layers).png().toBuffer();
+    const aligned = await sharp(crop)
+      .composite([
+        {
+          input: layout.rgb,
+          raw: { width, height, channels: 3 },
+          left: px,
+          top: py,
+        },
+      ])
+      .png()
+      .toBuffer();
+    const input = await sharp(aligned).resize(1024, 1024).png().toBuffer();
     const form = new FormData();
     form.set(
       "mask",
@@ -353,37 +329,48 @@ export async function POST(req: Request) {
       "garden.png",
     );
     // The image and mask contain every stamp. Keep text concise even for long strokes.
-    const kinds = [...new Set(d.items.map((item) => item.kind))];
-    const examples = d.items
-      .filter((item) => !isGravel(item.kind))
-      .slice(0, 12);
+    const counts = new Map<number, number>();
+    for (const item of d.items)
+      counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
+    const materials = Array.from(counts, ([k, n]) =>
+      isGravel(k)
+        ? "fine pale pebble gravel along the exact painted path"
+        : n + " × " + palette[k][2],
+    );
+    const anchors = d.items
+      .filter((i) => !isGravel(i.kind))
+      .slice(0, 12)
+      .map(
+        (i) =>
+          palette[i.kind][2] +
+          " (" +
+          (((px + i.x * width) * 100) / side).toFixed(1) +
+          "," +
+          (((py + i.y * height) * 100) / side).toFixed(1) +
+          ")",
+      );
     form.set(
       "prompt",
-      (tour
-        ? "Preserve this exact ground-level school view, camera angle and distance. Respect each plant base and prop location, including on paved areas. Add subtle realistic contact shadows. Match the lighting and depth of the scene. Keep the existing bed border, paving, facade and windows intact. "
-        : "Preserve this exact school photograph, camera angle and distance. ") +
-        "Work only inside the transparent mask. Blend the pasted plants and props into the scene at the student's chosen locations, angles and relative sizes. Preserve buildings, paths, playgrounds and perspective. No people, text or extra structures. Theme " +
-        moods[d.mood] +
-        ". Materials: " +
-        kinds.map((k) => palette[k][2]).join(", ") +
-        "." +
-        (kinds.some(isGravel)
-          ? " Keep gravel flat beneath all other objects, following the exact painted strokes."
-          : "") +
-        (examples.length
-          ? (ground ? " Example ground contacts" : " Example positions") +
-            " in percent from top left: "
-          : "") +
-        examples
-          .map(
-            (i) =>
-              palette[i.kind][2] +
-              " " +
-              Math.round(((px + i.x * width) * 100) / side) +
-              "," +
-              Math.round(((py + i.y * height) * 100) / side),
-          )
-          .join("; "),
+      [
+        "Photographic relighting of the existing " +
+          (tour ? "ground-level school courtyard." : "school garden."),
+        "Keep camera, framing, surroundings and every object exactly as supplied. Harmonize daylight, ambient colour, highlights and natural contact shadows only within the mask.",
+        "Preserve each silhouette, angle, size and position. Keep every trunk separate even where foliage overlaps. Do not redraw, merge or add objects, grass, people, text or edging.",
+        "Materials: " + materials.join(", ") + ".",
+        counts.has(18)
+          ? "Maintain the fine gravel grain, original path width and endpoints. No large stones or boulders."
+          : "",
+        anchors.length
+          ? "Reference " +
+            (ground ? "bases" : "centers") +
+            " (% from upper left): " +
+            anchors.join("; ") +
+            "."
+          : "",
+        "Design intent: " + moods[d.mood] + ".",
+      ]
+        .filter(Boolean)
+        .join(" "),
     );
     const res = await fetch("https://api.openai.com/v1/images/edits", {
       method: "POST",
@@ -420,10 +407,7 @@ export async function POST(req: Request) {
       .toColourspace("srgb")
       .raw()
       .toBuffer();
-    const patch = await sharp(rgb, { raw: { width, height, channels: 3 } })
-      .joinChannel(alpha, { raw: { width, height, channels: 1 } })
-      .png()
-      .toBuffer();
+    const patch = await applyGardenLighting(layout, rgb);
     const result = await sharp(original.data)
       .composite([{ input: patch, left, top }])
       .png()

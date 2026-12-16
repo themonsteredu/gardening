@@ -38,6 +38,7 @@ import {
   type Panorama,
 } from "@/lib/garden-panorama";
 import { PlantedItems } from "./PlantedItems";
+import { PlantSizeControls } from "./PlantSizeControls";
 import s from "./PhotoSphere.module.css";
 
 export type PhotoMemory = { place: number; camera: PhotoCamera };
@@ -53,6 +54,7 @@ type Edit = {
   rotateOnly: boolean;
   free: (value: boolean) => void;
   onEdit: (p: Plan, i: number) => void;
+  onSize: (size: number) => void;
   onSelect: (index: number) => void;
   onError: (message: string) => void;
   onErased: () => void;
@@ -191,7 +193,8 @@ export function PhotoSphere({
       !images ||
       e.button > 0 ||
       edit?.busy ||
-      (e.target as HTMLElement).closest("button") ||
+      (!fingers.current.size &&
+        (e.target as HTMLElement).closest("button, [data-size-controls]")) ||
       fingers.current.size >= 2
     )
       return;
@@ -317,6 +320,7 @@ export function PhotoSphere({
   const label = tourNames[place] + " 360° 예상 풍경";
   const items =
     draft ?? edit?.plan.items ?? (plan ? expandPlan(plan).items : []);
+  const chosen = edit && items[edit.active];
   const noBed =
     !!edit &&
     (view.x >= 0.94 ||
@@ -428,6 +432,14 @@ export function PhotoSphere({
             )}
             <PlantedItems grounded items={items} active={edit?.active ?? -1} />
           </div>
+        )}
+        {images && edit && active && !painting && !draft && chosen && (
+          <PlantSizeControls
+            x={view.x + chosen.x * view.scale}
+            y={view.y + chosen.y * view.scale}
+            item={chosen}
+            onSize={edit.onSize}
+          />
         )}
         <div className={s.tag}>360°　AI 예상 공간</div>
         {onReturn && (

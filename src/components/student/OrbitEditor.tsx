@@ -17,6 +17,7 @@ import {
   schoolView,
 } from "@/lib/garden-photo-view";
 import { OrbitSurface } from "@/components/GardenOrbit";
+import { PlantSizeControls } from "@/components/PlantSizeControls";
 import { expandPlan, groundFrame, tourNames } from "@/lib/campus-tour";
 import {
   defaultSize,
@@ -59,6 +60,7 @@ type Props = {
   free: (value: boolean) => void;
   onZone: (place: number) => void;
   onEdit: (plan: Plan, active: number) => void;
+  onSize: (size: number) => void;
   onSelect: (index: number) => void;
   onError: (message: string) => void;
   onErased: () => void;
@@ -94,6 +96,7 @@ export function OrbitEditor({
   rotateOnly,
   free,
   onEdit,
+  onSize,
   onSelect,
   onError,
   onZone,
@@ -174,7 +177,7 @@ export function OrbitEditor({
       if (
         event.cancelable &&
         event.target instanceof Element &&
-        !event.target.closest("button")
+        !event.target.closest("button, [data-size-controls]")
       )
         event.preventDefault();
     }
@@ -263,7 +266,8 @@ export function OrbitEditor({
       busy ||
       e.button > 0 ||
       pointers.current.size >= 2 ||
-      (!pointers.current.size && (e.target as HTMLElement).closest("button"))
+      (!pointers.current.size &&
+        (e.target as HTMLElement).closest("button, [data-size-controls]"))
     )
       return;
     const pt = toPixel(e);
@@ -579,6 +583,23 @@ export function OrbitEditor({
             )}
           </svg>
         )}
+        {chosen &&
+          root &&
+          w > 0 &&
+          h > 0 &&
+          !rotateOnly &&
+          !busy &&
+          !painting &&
+          !draft &&
+          !hidden[plan.place] && (
+            <PlantSizeControls
+              orbit
+              x={root.x / w}
+              y={root.y / h}
+              item={plan.items[active]}
+              onSize={onSize}
+            />
+          )}
         {whole &&
           showPins &&
           w > 0 &&

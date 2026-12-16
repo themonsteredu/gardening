@@ -1,0 +1,89 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { isGravel, palette, type GardenItem } from "@/lib/florist";
+import s from "./PlantSizeControls.module.css";
+
+type Props = {
+  /** Plant contact point in the visible stage, not the original photo. */
+  x: number;
+  y: number;
+  item: GardenItem;
+  onSize: (size: number) => void;
+  orbit?: boolean;
+};
+
+export function PlantSizeControls({ x, y, item, onSize, orbit }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, measure] = useState({ w: 0, h: 0, width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const bar = ref.current!;
+    const stage = bar.parentElement!;
+    const read = () =>
+      measure({
+        w: stage.clientWidth,
+        h: stage.clientHeight,
+        width: bar.offsetWidth,
+        height: bar.offsetHeight,
+      });
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(stage);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+
+  // Keep the buttons still as the plant grows. Prefer the ground below it,
+  // then the side with more space, leaving the root free for dragging.
+  const { w, h, width, height } = box;
+  const px = x * w,
+    py = y * h;
+  const clamp = (n: number, limit: number) =>
+    Math.max(6, Math.min(limit - 6, n));
+  let left = clamp(px - width / 2, w - width);
+  let top = py + 17;
+  const hitsZoom = () =>
+    orbit && left + width > w - 108 && top + height > h - 58;
+  if (top + height > h - 6 || hitsZoom()) {
+    if (Math.max(px, w - px) >= width + 30) {
+      left = px > w / 2 ? px - width - 24 : px + 24;
+      top = py - height / 2;
+    } else {
+      top = py - height - 56;
+    }
+    if (hitsZoom()) top = h - height - 60;
+    top = clamp(Math.max(48, top), h - height);
+  }
+
+  const size = Math.round(item.size * 100);
+  const visible =
+    w > 0 && x >= 0 && x <= 1 && y >= 0 && y <= 1 && !isGravel(item.kind);
+  return (
+    <div
+      ref={ref}
+      role="group"
+      data-size-controls=""
+      className={s.controls}
+      aria-label={palette[item.kind][0] + " 크기 조절"}
+      style={{ left, top, visibility: visible ? "visible" : "hidden" }}
+    >
+      <button
+        type="button"
+        aria-label="크기 줄이기"
+        disabled={size <= 10}
+        onClick={() => onSize(Math.max(10, size - 2) / 100)}
+      >
+        −
+      </button>
+      <output aria-live="polite">
+        크기 <b>{size}</b>
+      </output>
+      <button
+        type="button"
+        aria-label="크기 키우기"
+        disabled={size >= 60}
+        onClick={() => onSize(Math.min(60, size + 2) / 100)}
+      >
+        +
+      </button>
+    </div>
+  );
+}

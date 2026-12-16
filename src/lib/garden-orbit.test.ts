@@ -7,12 +7,23 @@ import {
   projectOrbit,
   centerOfBed,
 } from "./garden-orbit";
-import { groundFrame, groundY, tourZones } from "./campus-tour";
+import { orbitToGarden } from "./garden-orbit-edit";
+import { groundFrame, tourZones } from "./campus-tour";
 it("maps each student's placements to the correct bed, preserving left and right in every local view", () => {
   for (const [place, [l, t, r, b]] of gardenBeds.entries()) {
-    const items = [0.12, 0.88].map((x) => ({
-      x,
-      y: (groundY(place, x) + 1) / 2,
+    const camera = orbitCamera(1024, 690, viewForBed(place), 78, 1, place);
+    // On a perspective photo equal screen y does not mean equal depth.
+    const items = [0.12, 0.88].map((f) => ({
+      ...orbitToGarden(
+        camera,
+        place,
+        projectOrbit(
+          camera,
+          l + (r - l) * (place === 0 ? 1 - f : place === 2 ? 0.5 : f),
+          1.1,
+          t + (b - t) * (place === 2 ? 1 - f : 0.5),
+        ),
+      )!,
       kind: 9,
       size: 0.45,
       rotation: 325,
@@ -25,7 +36,7 @@ it("maps each student's placements to the correct bed, preserving left and right
       expect(p.x).toBeLessThan(r);
       expect(p.z).toBeLessThan(b);
     }
-    const camera = orbitCamera(1024, 690, viewForBed(place), 78, 1, place);
+    expect(items[0].x).toBeLessThan(items[1].x);
     const xy = points.map((p) => projectOrbit(camera, p.x, 0, p.z));
     expect(xy[0].x).toBeLessThan(xy[1].x);
     expect(xy[0].y).toBeCloseTo(xy[1].y);

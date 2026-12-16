@@ -9,6 +9,7 @@ import {
   PhotoReview,
   type PhotoMemory,
 } from "@/components/PhotoSphere";
+import { PlantSizeControls } from "@/components/PlantSizeControls";
 import { GardenColors } from "./GardenColors";
 import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
 import { CampusWalk, PlantedItems } from "@/components/CampusWalk";
@@ -786,6 +787,7 @@ export default function Florist({
       update(plan);
       select(index);
     },
+    onSize: (size: number) => adjust({ size }),
     onSelect: select,
     onError: note,
     onErased: () => eraser(false),
@@ -1086,6 +1088,14 @@ export default function Florist({
                       ))
                     ))}
                 </div>
+                {editing && !tour && chosen && !isGravel(chosen.kind) && (
+                  <PlantSizeControls
+                    x={(d.x + chosen.x * d.w - vx) / vw}
+                    y={(d.y + chosen.y * d.h - vy) / vh}
+                    item={chosen}
+                    onSize={edit.onSize}
+                  />
+                )}
                 {step === 0 &&
                   zones.map((z, i) => (
                     <button
@@ -1111,17 +1121,37 @@ export default function Florist({
                 aria-label="선택한 재료 조절"
               >
                 {recoverable}
-                <label>
-                  크기 <output>{Math.round(chosen.size * 100)}</output>
+                <label className={s.sizeNumber}>
+                  크기
                   <input
+                    key={active + ":" + chosen.size}
                     aria-label={palette[chosen.kind][0] + " 크기"}
-                    type="range"
+                    type="number"
+                    inputMode="numeric"
                     min="10"
                     max="60"
-                    value={Math.round(chosen.size * 100)}
-                    onChange={(e) =>
-                      adjust({ size: Number(e.target.value) / 100 })
-                    }
+                    step="1"
+                    defaultValue={Math.round(chosen.size * 100)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape")
+                        e.currentTarget.value = String(
+                          Math.round(chosen.size * 100),
+                        );
+                      if (e.key === "Enter" || e.key === "Escape")
+                        e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      const field = e.currentTarget;
+                      const value = field.valueAsNumber;
+                      const current = Math.round(chosen.size * 100);
+                      field.value = String(current);
+                      if (!Number.isFinite(value)) return;
+                      const next = Math.min(
+                        60,
+                        Math.max(10, Math.round(value)),
+                      );
+                      if (next !== current) edit.onSize(next / 100);
+                    }}
                   />
                 </label>
                 <label>
@@ -1343,7 +1373,7 @@ export default function Florist({
                   <p>
                     내가 놓은 재료에서 대표 색을 찾아요.{" "}
                     {canAI
-                      ? "AI가 정원을 사진처럼 그려 줄 수도 있어요."
+                      ? "AI로 정원의 빛과 그림자를 자연스럽게 맞춰 봐요."
                       : "수업 코드로 AI 시안도 만들 수 있어요."}
                   </p>
                 </div>
@@ -1391,7 +1421,7 @@ export default function Florist({
                     <p>
                       {!canAI
                         ? "개인 연습에서도 코드가 있으면 지금 배치로 시안을 만들 수 있어요. 수업의 AI 횟수가 차감돼요."
-                        : "AI가 내 배치를 참고해 빛과 그림자가 어울리도록 그려요."}
+                        : "내가 놓은 재료의 위치와 모양을 유지하고 AI가 빛과 그림자를 맞춰요."}
                     </p>
                     <button
                       className={s.generateBtn}

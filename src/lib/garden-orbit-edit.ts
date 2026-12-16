@@ -1,6 +1,7 @@
-import { groundAnchor, groundY, isGroundPlan, onGround } from "./campus-tour";
+import { groundAnchor, isGroundPlan, onGround } from "./campus-tour";
 import { clamp, isGravel, type Plan, type Point } from "./florist";
 import {
+  bedToPhoto,
   gardenBeds,
   mapGarden,
   projectOrbit,
@@ -68,17 +69,10 @@ export function orbitToGarden(
   const u = (world.x - left) / (right - left);
   const v = (world.z - top) / (bottom - top);
   if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
-  if (
-    !constrain &&
-    (u < -epsilon || u > 1 + epsilon || v < -epsilon || v > 1 + epsilon)
-  )
-    return null;
-
-  // Undo the two mirrored front beds and the quarter-turn along the fence.
-  const x = clamp(place < 2 ? 1 - u : place === 2 ? 1 - v : u);
-  const depth = clamp(place < 2 ? 1 - v : place === 2 ? u : v);
-  const horizon = groundY(place, x);
-  return { x, y: clamp(horizon + (1 - horizon) * depth) };
+  return bedToPhoto(
+    place,
+    constrain ? { x: clamp(u), y: clamp(v) } : { x: u, y: v },
+  );
 }
 
 export function bedPolygon(view: OrbitCamera, place: number): Point[] {
