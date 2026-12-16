@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { SurveyOrbit } from "./SurveyOrbit";
 import { OrbitEditor, type OrbitTools } from "./OrbitEditor";
 import { GardenOrbit } from "@/components/GardenOrbit";
 import { TeamGardens } from "@/components/TeamGardens";
@@ -164,7 +165,11 @@ export default function Florist({
   const [wide, startWide] = useState(openOrbit);
   const [rotateOnly, setRotateOnly] = useState(false);
   const tourEditor = tour && step === 1;
-  const inOrbit = tourEditor && view === "orbit";
+  const survey = !tour && source && project.campusModel?.survey && project.zones
+    ? project.campusModel : undefined;
+  const surveyEditor = Boolean(survey && step === 1);
+  const inOrbit = (tourEditor || surveyEditor) && view === "orbit";
+  const interactive = tourEditor || inOrbit;
   const cameraRef = useRef<PhotoMemory | null>(null);
   const initialAngle =
     preview >= 0 && explore === preview ? Number(query.get("angle")) : 0;
@@ -203,7 +208,7 @@ export default function Florist({
     e: PointerEvent<HTMLButtonElement>,
     material: number,
   ) {
-    if (!tourEditor || busy || !e.isPrimary || e.button !== 0) return;
+    if (!interactive || busy || !e.isPrimary || e.button !== 0) return;
     skipClick.current = false;
     e.currentTarget.setPointerCapture(e.pointerId);
     transfer.current = {
@@ -343,7 +348,7 @@ export default function Florist({
     room.seats,
     team,
     shared,
-    tourEditor,
+    interactive,
     key,
     d.place,
   );
@@ -823,7 +828,7 @@ export default function Florist({
               : "360°로 꾸미기"}
           </button>
         )}
-        {tourEditor && (
+        {(tourEditor || surveyEditor) && (
           <div className={s.switchView} role="group" aria-label="꾸미기 화면">
             <button
               type="button"
@@ -861,8 +866,8 @@ export default function Florist({
         <h1>
           {tour && step === 0
             ? "우리 학교 어디에 자연을 더할까요?"
-            : tourEditor
-              ? letters[d.place] + "　" + tourNames[d.place] + " 꾸미기"
+            : tourEditor || surveyEditor
+              ? letters[d.place] + "　" + zones[d.place].name + " 꾸미기"
               : step === 2 && !result
                 ? "AI로 내 정원의 색을 찾아요"
                 : titles[step]}
@@ -930,7 +935,18 @@ export default function Florist({
       ) : (
         <section className={s.grid}>
           <div>
-            {inOrbit ? (
+            {inOrbit && survey ? (
+              <SurveyOrbit
+                ref={orbit}
+                {...edit}
+                campus={survey}
+                zones={zones}
+                others={otherPlans}
+                shared={shared}
+                overview={wide}
+                onZone={switchPlace}
+              />
+            ) : inOrbit ? (
               <OrbitEditor
                 ref={orbit}
                 {...edit}
@@ -1113,7 +1129,7 @@ export default function Florist({
                   ))}
               </div>
             )}
-            {tourEditor && error && <p role="alert">{error}</p>}
+            {interactive && error && <p role="alert">{error}</p>}
             {editing && chosen && !isGravel(chosen.kind) && (
               <div
                 className={s.adjust}
@@ -1204,8 +1220,8 @@ export default function Florist({
                     : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
               </p>
             )}
-            {tourEditor && !chosen && recoverable}
-            {editing && !tour && (
+            {interactive && !chosen && recoverable}
+            {editing && !tour && !inOrbit && (
               <div className={s.placeHint}>
                 {!chosen && recoverable}
                 <p>
@@ -1280,7 +1296,7 @@ export default function Florist({
                     <button
                       key={i}
                       type="button"
-                      className={tourEditor ? s.dragChoice : undefined}
+                      className={interactive ? s.dragChoice : undefined}
                       onPointerDown={(e) => pickFromPalette(e, i)}
                       onPointerMove={dragFromPalette}
                       onPointerUp={(e) => finishFromPalette(e, i)}
@@ -1305,7 +1321,7 @@ export default function Florist({
                     </button>
                   ))}
                 </div>
-                {tourEditor && (
+                {interactive && (
                   <div
                     hidden
                     ref={ghost}
@@ -1487,7 +1503,7 @@ export default function Florist({
                 <button onClick={() => window.print()}>설계도 인쇄</button>
               </>
             )}
-            {!tourEditor && error && <p role="alert">{error}</p>}
+            {!interactive && error && <p role="alert">{error}</p>}
             {shared && step >= 2 && team !== undefined && (
               <a className={s.compareTeams} href="#team-gardens">
                 {team + 1}모둠 정원과 다른 모둠 비교하기　↓

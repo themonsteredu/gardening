@@ -29,6 +29,10 @@ const campus = z.strictObject({
   bays: z.number().int().min(4).max(16),
   wallColor: color,
   roofColor: color,
+  survey: z.strictObject({
+    groundLine: z.number().min(0).max(1),
+    fieldSide: z.enum(["north", "south", "east", "west", "unknown"]),
+  }).optional(),
   frontPhoto: rasterDataUrl(230_000).optional(),
   logo: rasterDataUrl(100_000).optional(),
   sourceUrl: z.url({ protocol: /^https?$/ }).max(2_048).refine(value => {

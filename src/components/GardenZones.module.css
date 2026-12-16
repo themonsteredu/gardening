@@ -68,3 +68,14 @@
   width: 72%;
   padding: 5px;
 }
+
+.viewport {
+  max-width: 100%;
+  margin: 12px auto;
+  overflow: auto;
+  border-radius: 6px;
+}
+.viewport[data-zoom="true"] { max-height: min(58svh, 530px); }
+.magnify { display: inline-block; }
+.box .magnify button { padding: 6px 10px; font-size:.92rem; }
+.box .magnify button[aria-pressed="true"] { background: #e3f2e9; color: #134536; }

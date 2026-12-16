@@ -1,6 +1,6 @@
 "use client";
 import { TeamGardens } from "./TeamGardens";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   clipZone,
   outlineZone,
@@ -59,14 +59,29 @@ export function ZoneSetup({
   photo,
   zones,
   change,
+  onDrawing,
 }: {
+  onDrawing?: (drawing: boolean) => void;
   photo: string;
   zones: Zone[];
   change: (zones: Zone[]) => void;
 }) {
   const [i, pick] = useState(0);
   const [points, draw] = useState<Point[]>([]);
+  useEffect(() => {
+    onDrawing?.(points.length > 0);
+  }, [onDrawing, points.length]);
   const z = zones[i];
+  const [zoom, setZoom] = useState(1);
+  const viewport = useRef<HTMLDivElement>(null);
+  const cx = z.x + z.w / 2,
+    cy = z.y + z.h / 2;
+  useEffect(() => {
+    const box = viewport.current;
+    if (!box || zoom === 1) return;
+    box.scrollLeft = cx * box.scrollWidth - box.clientWidth / 2;
+    box.scrollTop = cy * box.scrollHeight - box.clientHeight / 2;
+  }, [cx, cy, zoom]);
   const candidate = outlineZone(z.name.trim() || letters[i] + " 정원", points);
   const count = zones.filter((v) => v.outline).length;
   function patch(v: Zone) {
@@ -76,8 +91,9 @@ export function ZoneSetup({
     <div className={s.box}>
       <h3>정원을 만들 수 있는 곳 · {count}/6</h3>
       <p>
-        운동장과 건물을 피해 화단 가장자리를 한 방향으로 3~12번 찍으세요.
-        안쪽으로 꺾이는 화단은 나누어 지정하세요. 경계 밖은 원본으로 유지됩니다.
+        {count === 6
+          ? "구역을 누르고 확대해서 경계를 확인하세요. 고칠 때만 화단 가장자리를 한 방향으로 3~12번 찍으세요."
+          : "운동장과 건물을 피해 화단 가장자리를 한 방향으로 3~12번 찍으세요. 안쪽으로 꺾이는 화단은 나누어 지정하세요."}
       </p>
       {zones.map((v, k) => (
         <button
@@ -93,69 +109,102 @@ export function ZoneSetup({
           {v.outline ? " ✓" : ""}
         </button>
       ))}
-      <div
-        className={s.map}
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          if (points.length < 12)
-            draw([
-              ...points,
-              {
-                x: clamp((e.clientX - r.left) / r.width),
-                y: clamp((e.clientY - r.top) / r.height),
-              },
-            ]);
-        }}
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img alt="수업 전경" src={photo} draggable={false} />
-        {zones.map((v, k) =>
-          v.outline && !(k === i && points.length) ? (
-            <span
-              key={k}
-              data-active={k === i}
-              style={{
-                ...rect(v),
-                clipPath: clipZone(v),
-                display: "grid",
-                placeItems: "center",
-                border: 0,
-              }}
-            >
-              {letters[k]}
-            </span>
-          ) : null,
-        )}
-        <svg
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            zIndex: 3,
+      <div className={s.magnify} role="group" aria-label="화단 사진 확대">
+        {[1, 2, 4].map((n) => (
+          <button
+            type="button"
+            key={n}
+            aria-pressed={zoom === n}
+            onClick={() => setZoom(n)}
+          >
+            {n === 1 ? "전체" : n + "배 확대"}
+          </button>
+        ))}
+      </div>
+      <div className={s.viewport} ref={viewport} data-zoom={zoom > 1}>
+        <div
+          className={s.map}
+          style={{ width: zoom * 100 + "%", maxWidth: "none", margin: 0 }}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            if (points.length < 12)
+              draw([
+                ...points,
+                {
+                  x: clamp((e.clientX - r.left) / r.width),
+                  y: clamp((e.clientY - r.top) / r.height),
+                },
+              ]);
           }}
         >
-          <polygon
-            points={points.map((p) => p.x * 100 + "," + p.y * 100).join(" ")}
-            fill={candidate ? "#00795880" : "#ffcd4455"}
-            stroke="#fff"
-            strokeWidth="2"
-            vectorEffect="non-scaling-stroke"
-          />
-          {points.map((p, k) => (
-            <circle
-              key={k}
-              cx={100 * p.x}
-              cy={100 * p.y}
-              r=".55"
-              fill="#ffd85c"
-              stroke="#183d32"
-              strokeWidth=".18"
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img alt="수업 전경" src={photo} draggable={false} />
+          {zones.map((v, k) =>
+            v.outline && !(k === i && points.length) ? (
+              <span
+                key={k}
+                data-active={k === i}
+                style={{
+                  ...rect(v),
+                  clipPath: clipZone(v),
+                  display: "grid",
+                  placeItems: "center",
+                  border: 0,
+                }}
+              >
+                {letters[k]}
+              </span>
+            ) : null,
+          )}
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              zIndex: 3,
+            }}
+          >
+            {zones.map((v, k) =>
+              v.outline && !(k === i && points.length) ? (
+                <polygon
+                  key={k}
+                  points={v.outline
+                    .map((p) =>
+                      [(v.x + v.w * p.x) * 100, (v.y + v.h * p.y) * 100].join(
+                        ",",
+                      ),
+                    )
+                    .join(" ")}
+                  fill="none"
+                  stroke={i === k ? "#ffdd66" : "#fff"}
+                  vectorEffect="non-scaling-stroke"
+                  strokeWidth={i === k ? 2 : 1.25}
+                />
+              ) : null,
+            )}
+            <polygon
+              points={points.map((p) => p.x * 100 + "," + p.y * 100).join(" ")}
+              fill={candidate ? "#00795880" : "#ffcd4455"}
+              stroke="#fff"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
             />
-          ))}
-        </svg>
+            {points.map((p, k) => (
+              <circle
+                key={k}
+                cx={100 * p.x}
+                cy={100 * p.y}
+                r=".55"
+                fill="#ffd85c"
+                stroke="#183d32"
+                strokeWidth=".18"
+              />
+            ))}
+          </svg>
+        </div>
       </div>
       <label>
         {letters[i]} 구역 이름{" "}
@@ -202,7 +251,9 @@ export function ZoneSetup({
           ? "조금 더 넓게, 선이 교차하지 않도록 찍어 주세요."
           : points.length
             ? points.length + "개 점을 찍었어요. 확정하면 저장됩니다."
-            : "여섯 구역을 확정해 주세요. 모둠마다 같은 여섯 구역을 한 명씩 나눠 맡아요."}
+            : count === 6
+              ? "여섯 구역이 준비됐어요. 바꾸려면 구역을 선택하고 경계를 다시 그리세요."
+              : "여섯 구역을 확정해 주세요. 모둠마다 같은 여섯 구역을 한 명씩 나눠 맡아요."}
       </p>
     </div>
   );

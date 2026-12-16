@@ -1,3 +1,4 @@
+import type { SchoolDraft } from "./school-draft";
 import type { SchoolProject } from "@/domain/models";
 import { PROJECT_STORAGE_KEY } from "./project-store";
 import { writeBrowserStorage } from "./use-browser-storage";
@@ -11,6 +12,10 @@ export interface CampusModel {
   bays: number;
   wallColor: string;
   roofColor: string;
+  survey?: {
+    groundLine: number;
+    fieldSide: "north" | "south" | "east" | "west" | "unknown";
+  };
   frontPhoto?: string;
   logo?: string;
   sourceUrl?: string;
@@ -23,9 +28,9 @@ export const BONGSUN_CAMPUS: CampusModel = {
 };
 
 const TABLE = "campuses";
-function openCatalog(): Promise<IDBDatabase> {
+function openCatalog(name = "gardening-school-catalog"): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("gardening-school-catalog", 1);
+    const request = indexedDB.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(TABLE, { keyPath: "id" });
     request.onerror = () => reject(request.error);
     request.onsuccess = () => resolve(request.result);
@@ -81,4 +86,32 @@ export function rememberSchoolClass(project: SchoolProject, teacherKey: string):
   writeBrowserStorage("local", CLASS_HISTORY_KEY,
     JSON.stringify([{ code, schoolName, className, teacherKey }, ...classes.filter(item => item.code !== code)]));
   writeBrowserStorage("local", PROJECT_STORAGE_KEY, JSON.stringify(project));
+}
+
+// Teacher-only evidence stays on this device, never inside the student project.
+const PREPARATIONS = "gardening-school-preparations";
+export async function listPreparations(): Promise<SchoolDraft[]> {
+  const db = await openCatalog(PREPARATIONS);
+  try {
+    return await new Promise<SchoolDraft[]>((resolve, reject) => {
+      const request = db.transaction(TABLE).objectStore(TABLE).getAll();
+      request.onsuccess = () => resolve(request.result.map(record => record.draft));
+      request.onerror = () => reject(request.error);
+    });
+  } finally { db.close(); }
+}
+export async function savePreparation(draft: SchoolDraft): Promise<void> {
+  const db = await openCatalog(PREPARATIONS);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(TABLE, "readwrite");
+      tx.onabort = tx.onerror = () => reject(tx.error);
+      tx.oncomplete = () => resolve();
+      const photo = draft.photos[draft.photoIndex];
+      tx.objectStore(TABLE).put({
+        id: draft.school.schoolCode,
+        draft: { ...draft, photoIndex: photo ? 0 : -1, photos: photo ? [photo] : [] },
+      });
+    });
+  } finally { db.close(); }
 }

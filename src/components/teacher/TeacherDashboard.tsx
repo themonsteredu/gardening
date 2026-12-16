@@ -139,7 +139,7 @@ export function TeacherDashboard() {
           </div>
           <div className="teacher-heading-actions">
             <Link className="button button--quiet" href="/teacher/lesson">조경전문가 수업 PPT</Link>
-            <Link className="button button--primary" href="/teacher/campuses">학교 모형 만들기 · 수업 열기</Link>
+            <Link className="button button--primary" href="/teacher/campuses">AI로 학교 만들기 · 수업 열기</Link>
           </div>
         </div>
         <SchoolClassPicker project={project} />
