@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { SurveyOrbit } from "./SurveyOrbit";
+import { SchoolMap } from "@/components/SchoolMap";
+import { zonePhoto, type SchoolLayout } from "@/lib/school-layout";
 import { OrbitEditor, type OrbitTools } from "./OrbitEditor";
 import { GardenOrbit } from "@/components/GardenOrbit";
 import { TeamGardens } from "@/components/TeamGardens";
@@ -49,6 +51,7 @@ import {
   quota,
   type Plan,
   type Seat,
+  type Zone,
 } from "@/lib/florist";
 import { fits, clipZone, translateGarden } from "@/lib/florist";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
@@ -106,6 +109,80 @@ function useGardenViews(
   }, [tourEditor, shared, teamMembers, key, place]);
   return { teamMembers, otherBeds };
 }
+function SitePhotos({
+  layout,
+  site,
+  zones,
+  selected,
+  onChoose,
+  disabled,
+}: {
+  layout: SchoolLayout;
+  site: number;
+  zones: Zone[];
+  selected: number;
+  onChoose?: (zone: number) => void;
+  disabled?: (zone: number) => boolean;
+}) {
+  const [angle, look] = useState(0);
+  const location = layout.sites[site];
+  const index = location?.photos[angle];
+  const photo = layout.views[index];
+  if (!photo) return <p>이 장소에 연결된 사진이 없어요.</p>;
+  return (
+    <section className={s.sitePhotos} aria-label={location.name + " 현장 사진"}>
+      <div className={s.shot} data-view={index}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={photo.image}
+          alt={
+            location.name + (angle === 0 ? " 화단 사진" : " 참고 사진 " + angle)
+          }
+        />
+        {angle === 0 &&
+          onChoose &&
+          zones.map(
+            (z, zone) =>
+              layout.assignments[zone] === site &&
+              z.outline && (
+                <button
+                  type="button"
+                  className={s.zone}
+                  key={zone}
+                  aria-pressed={selected === zone}
+                  aria-label={letters[zone] + " " + z.name}
+                  style={{ ...rect(z), clipPath: clipZone(z) }}
+                  disabled={disabled?.(zone)}
+                  onClick={() => onChoose(zone)}
+                >
+                  {letters[zone]}
+                </button>
+              ),
+          )}
+      </div>
+      {location.photos.length > 1 && (
+        <div className={s.shots} role="group" aria-label="같은 장소의 사진">
+          {location.photos.map((id, i) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={angle === i}
+              onClick={() => look(i)}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={layout.views[id]?.image} alt="" />
+              {i ? "참고 " + i : "꾸밀 사진"}
+            </button>
+          ))}
+        </div>
+      )}
+      <p aria-live="polite">
+        {angle > 0 ? "다른 각도에서 본 모습이에요. " : ""}
+        {photo.note || location.note}
+      </p>
+    </section>
+  );
+}
 export default function Florist({
   project,
   session,
@@ -117,10 +194,11 @@ export default function Florist({
   nickname: string;
   next: () => void;
 }) {
-  const source = project.campusModel?.frontPhoto;
+  const layout = project.campusModel?.layout;
   const shared = !!(project.zones && project.sharedClass);
   const tour =
-    project.campusTour === "bongsun-v1" || (!source && !project.zones);
+    project.campusTour === "bongsun-v1" ||
+    (!project.campusModel?.frontPhoto && !layout && !project.zones);
   const key =
     (tour ? "schoolWalk:v1:" : "schoolPlus:") + project.id + ":" + session;
   const zones =
@@ -145,9 +223,12 @@ export default function Florist({
   const zone = session === "bongsun-tour" && !shared ? query.get("zone") : null;
   const preview = zone && zone.length === 1 ? letters.indexOf(zone) : -1;
   const [explore, visit] = useState(tour || shared ? preview : d.place);
+  const [browsing, browse] = useState<number>();
+  const source = zonePhoto(project.campusModel, d.place);
   const photo = tour
     ? sceneUrl(d.place)
-    : source || "/assets/schools/bongsun/front-reference.jpg";
+    : source ||
+      (layout ? undefined : "/assets/schools/bongsun/front-reference.jpg");
   // A practice shortcut can open the whole school without claiming a classroom seat.
   const openOrbit =
     tour &&
@@ -165,8 +246,10 @@ export default function Florist({
   const [wide, startWide] = useState(openOrbit);
   const [rotateOnly, setRotateOnly] = useState(false);
   const tourEditor = tour && step === 1;
-  const survey = !tour && source && project.campusModel?.survey && project.zones
-    ? project.campusModel : undefined;
+  const survey =
+    !tour && source && (layout || project.campusModel?.survey) && project.zones
+      ? project.campusModel
+      : undefined;
   const surveyEditor = Boolean(survey && step === 1);
   const inOrbit = (tourEditor || surveyEditor) && view === "orbit";
   const interactive = tourEditor || inOrbit;
@@ -359,6 +442,9 @@ export default function Florist({
   const occupant = (zone: number) => teamMembers.find((v) => v.zone === zone);
   const needsTeam = shared && team === undefined;
   const selection = tour ? explore : (taken ?? explore);
+  const activeSite = layout?.assignments[d.place] ?? 0;
+  const shownSite = browsing ?? layout?.assignments[selection] ?? activeSite;
+  const location = layout?.sites[shownSite];
   const unavailable = (i: number) =>
     busy ||
     needsTeam ||
@@ -456,6 +542,7 @@ export default function Florist({
       ) {
         update(tour ? expandPlan(mine.plan) : mine.plan);
       } else if (nextPlace !== d.place) choose(nextPlace);
+      if (layout) browse(layout.assignments[nextPlace]);
       changeView("orbit");
       startWide(overview);
       select(-1);
@@ -891,7 +978,106 @@ export default function Florist({
         )}
       </div>
       {chooseTeam}
-      {tour && step === 0 ? (
+      {layout && step === 0 && location ? (
+        <section className={s.grid + " " + s.siteGrid}>
+          <div>
+            <SchoolMap
+              layout={layout}
+              active={shownSite}
+              disabled={busy}
+              onSelect={(site) => {
+                if (busy) return;
+                browse(site);
+                note("");
+                if (
+                  taken === undefined &&
+                  layout.assignments[selection] !== site
+                )
+                  visit(-1);
+              }}
+            />
+            {layout.summary && <p className={s.micro}>{layout.summary}</p>}
+          </div>
+          <aside>
+            <strong>{location.name}</strong>
+            <SitePhotos
+              key={shownSite}
+              layout={layout}
+              site={shownSite}
+              zones={zones}
+              selected={selection}
+              onChoose={choose}
+              disabled={unavailable}
+            />
+            <div
+              className={s.choices}
+              role="group"
+              aria-label="이 장소의 정원 구역"
+            >
+              {zones.map(
+                (z, i) =>
+                  layout.assignments[i] === shownSite && (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-pressed={!needsTeam && selection === i}
+                      disabled={unavailable(i)}
+                      onClick={() => choose(i)}
+                    >
+                      {letters[i]} · {z.name}
+                      {shared && !needsTeam && (
+                        <small>
+                          {taken === i
+                            ? "내 구역"
+                            : occupant(i)
+                              ? occupant(i)?.nickname + " 담당"
+                              : taken !== undefined
+                                ? "빈 구역"
+                                : "선택 가능"}
+                        </small>
+                      )}
+                    </button>
+                  ),
+              )}
+            </div>
+            {needsTeam ? (
+              <p>먼저 내 모둠을 골라요.</p>
+            ) : taken !== undefined &&
+              layout.assignments[taken] !== shownSite ? (
+              <button
+                type="button"
+                className={s.enter}
+                disabled={busy}
+                onClick={() => browse(layout.assignments[taken])}
+              >
+                내 구역 {letters[taken]} 보기
+              </button>
+            ) : !layout.assignments.includes(shownSite) ? (
+              <p>관찰하는 장소예요. 화단이 있는 다른 곳을 골라 보세요.</p>
+            ) : (
+              <>
+                {aim}
+                <button
+                  type="button"
+                  className={s.enter}
+                  disabled={
+                    unavailable(selection) ||
+                    layout.assignments[selection] !== shownSite
+                  }
+                  onClick={() => void proceed()}
+                >
+                  {busy ? "입장 중…" : "이 구역 꾸미기"}
+                </button>
+                <p className={s.micro}>
+                  꾸미기를 시작하면 모둠과 구역이 정해져요.
+                </p>
+              </>
+            )}
+            {room.error && <p role="alert">{room.error}</p>}
+            {error && <p role="alert">{error}</p>}
+          </aside>
+        </section>
+      ) : tour && step === 0 ? (
         <section>
           <CampusWalk
             place={explore}
@@ -1197,6 +1383,21 @@ export default function Florist({
                   {tour ? "원래대로" : "회전 초기화"}
                 </button>
               </div>
+            )}
+            {layout && editing && layout.sites[activeSite] && (
+              <details className={s.references}>
+                <summary>
+                  {layout.sites[activeSite].name} 사진{" "}
+                  {layout.sites[activeSite].photos.length}장 다시 보기
+                </summary>
+                <SitePhotos
+                  key={activeSite}
+                  layout={layout}
+                  site={activeSite}
+                  zones={zones}
+                  selected={d.place}
+                />
+              </details>
             )}
             {step === 2 && <GardenColors plan={d} tour={tour} />}
             {!editing && step !== 2 && (step !== 0 || selection >= 0) && (
@@ -1560,6 +1761,7 @@ export default function Florist({
           {room.error && <p role="alert">{room.error}</p>}
           <TeamGardens
             seats={room.seats}
+            layout={layout}
             team={team}
             place={d.place}
             names={tour ? undefined : zones.map((z) => z.name)}

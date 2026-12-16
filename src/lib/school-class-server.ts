@@ -95,7 +95,7 @@ function hash(value: string) {
 }
 
 export async function createSchoolClass(request: Request) {
-  const { campus, className, idempotencyKey, zones: suppliedZones } = parseClassCreation(await readBody(request, 500_000));
+  const { campus, className, idempotencyKey, zones: suppliedZones } = parseClassCreation(await readBody(request, 1_895_000));
   const tour = campus.kind === "bongsun" && !campus.frontPhoto && !suppliedZones;
   const zones = tour ? tourZones : suppliedZones;
   const secret = process.env.GARDENING_STORAGE_TOKEN || (localDevelopment() ? "development-school-garden" : "");
@@ -111,7 +111,7 @@ export async function createSchoolClass(request: Request) {
       ...(tour ? { campusTour: "bongsun-v1" as const } : {}),
       ...(zones ? {zones} : {}),
       id: "class-" + derive("id:").subarray(0, 16).toString("hex"), sharedClass: true, campusModel: campus,
-      schoolName: campus.schoolName, className, title: campus.schoolName + " 본관 정원 꾸미기",
+      schoolName: campus.schoolName, className, title: campus.schoolName + (campus.layout ? " 학교 정원 꾸미기" : " 본관 정원 꾸미기"),
       mission: "우리 학교 본관 앞마당과 뒤뜰을 지나는 친구들을 위한 정원을 설계해 보세요.",
       classCode: code, status: "open", createdAt: new Date().toISOString(), siteImageId: null,
       miniGardenKitId: DEMO_MINI_GARDEN_KIT.id,

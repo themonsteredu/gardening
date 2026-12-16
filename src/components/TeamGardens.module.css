@@ -271,3 +271,67 @@
     gap: 12px;
   }
 }
+
+.overview[data-layout="true"] {
+  width: min(1240px, 94vw);
+  overflow-y: auto;
+  padding-top: 0;
+}
+.overview[data-layout="true"] > .bar {
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 30;
+  padding: 12px 0;
+}
+.mapped {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(310px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.mapped > * {
+  min-width: 0;
+}
+.overview .mapped .photo {
+  width: 100%;
+}
+.overview .mapped .photo img {
+  width: 100%;
+  height: auto;
+  max-height: none;
+}
+.siteRoster {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.panel .siteRoster button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  background: #f5faf6;
+  padding: 8px 12px;
+  border: 1px solid #d4e0d9;
+  border-radius: 10px;
+  min-height: 46px;
+  cursor: pointer;
+  color: #164f40;
+  gap: 10px;
+}
+.siteRoster button small {
+  display: block;
+  color: #47665b;
+  font-weight: 500;
+  font-size: 14px;
+}
+@media (max-width: 850px) {
+  .mapped {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}

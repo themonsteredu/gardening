@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { SchoolLayout } from "@/lib/school-layout";
+import { SchoolMap } from "@/components/SchoolMap";
 import {
   isGroundPlan,
   itemScale,
@@ -79,6 +81,7 @@ export function TeamGardens({
   place,
   names,
   photo,
+  layout,
   demo = false,
 }: {
   seats: Seat[];
@@ -86,13 +89,14 @@ export function TeamGardens({
   place?: number;
   names?: readonly string[];
   photo?: string;
+  layout?: SchoolLayout;
   demo?: boolean;
 }) {
   const [chosen, choose] = useState<number>();
   const [other, compare] = useState<number>();
   const [picked, pick] = useState<number>();
   const overview = useRef<HTMLDialogElement>(null);
-  const custom = names && photo ? photo : undefined;
+  const custom = Boolean(layout || (names && photo));
   const locations = tourNames.map((name, i) =>
     custom ? names?.[i] || letters[i] : name,
   );
@@ -121,6 +125,20 @@ export function TeamGardens({
     plans[0]?.plan.place ??
     row.find(Boolean)?.zone ??
     0;
+  const activeSite = layout?.assignments[active] ?? 0;
+  const site = layout?.sites[activeSite];
+  const customPhoto = layout
+    ? layout.views[site?.photos[0] ?? -1]?.image
+    : photo;
+  const [browse, visit] = useState<number>();
+  const shown = browse ?? activeSite;
+  const overviewSite = layout?.sites[shown];
+  const overviewPhoto = layout
+    ? layout.views[overviewSite?.photos[0] ?? -1]?.image
+    : photo;
+  const overviewPlans = layout
+    ? plans.filter(({ plan }) => layout.assignments[plan.place] === shown)
+    : plans;
   const others = groups.filter((g) => g !== first);
   const second =
     other !== undefined && other !== first
@@ -165,7 +183,10 @@ export function TeamGardens({
             className={s.open}
             type="button"
             aria-haspopup="dialog"
-            onClick={() => overview.current?.showModal()}
+            onClick={() => {
+              visit(undefined);
+              overview.current?.showModal();
+            }}
           >
             {groupName(first)} 학교 전체 보기
           </button>
@@ -204,6 +225,7 @@ export function TeamGardens({
         <strong>
           같은 공간, 다른 정원{" "}
           <span>
+            {site && site.name !== locations[active] && site.name + " · "}
             {letters[active]} {locations[active]}
           </span>
         </strong>
@@ -251,12 +273,10 @@ export function TeamGardens({
                       locations[active] +
                       (custom ? " 학교 사진" : " AI 예상 공간")
                     }
-                    src={custom ?? sceneUrl(active)}
+                    src={custom ? customPhoto : sceneUrl(active)}
                     draggable={false}
                   />
-                  {member?.plan && (
-                    <Layer plan={member.plan} custom={!!custom} />
-                  )}
+                  {member?.plan && <Layer plan={member.plan} custom={custom} />}
                 </div>
                 {!planted && <span>{status}</span>}
               </div>
@@ -285,6 +305,7 @@ export function TeamGardens({
         <dialog
           ref={overview}
           className={s.overview}
+          data-layout={!!layout}
           aria-label={groupName(first) + " 학교 전체 보기"}
         >
           <div className={s.bar}>
@@ -296,12 +317,57 @@ export function TeamGardens({
               닫기
             </button>
           </div>
-          <div className={s.photo}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={custom} alt="모둠의 정원을 합친 학교 전경" />
-            {plans.map(({ plan }) => (
-              <Layer key={plan.place} custom plan={plan} />
-            ))}
+          <div className={layout ? s.mapped : undefined}>
+            {layout && (
+              <SchoolMap layout={layout} active={shown} onSelect={visit} />
+            )}
+            <div>
+              {overviewSite && <strong>{overviewSite.name}</strong>}
+              <div className={s.photo}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={overviewPhoto}
+                  alt={
+                    overviewSite
+                      ? overviewSite.name + " 모둠 정원"
+                      : "모둠의 정원을 합친 학교 전경"
+                  }
+                />
+                {overviewPlans.map(({ plan }) => (
+                  <Layer key={plan.place} custom plan={plan} />
+                ))}
+              </div>
+              {layout && (
+                <div className={s.siteRoster}>
+                  {layout.assignments.map(
+                    (id, i) =>
+                      id === shown && (
+                        <button
+                          type="button"
+                          key={i}
+                          onClick={() => {
+                            pick(i);
+                            overview.current?.close();
+                          }}
+                        >
+                          <span>
+                            {letters[i]} · {locations[i]}
+                            <small>
+                              {row[i]
+                                ? row[i]?.nickname +
+                                  (hasGarden(row[i])
+                                    ? " · 제출"
+                                    : " · 꾸미는 중")
+                                : "담당자 없음"}
+                            </small>
+                          </span>
+                          비교 →
+                        </button>
+                      ),
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </dialog>
       )}

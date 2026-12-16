@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { zonePhoto } from "@/lib/school-layout";
 import path from "node:path";
 import { z } from "zod";
 import { prepareLayout, applyGardenLighting } from "@/lib/garden-relight";
@@ -111,7 +112,7 @@ export async function POST(req: Request) {
     const { project } = await (await readSchoolClass(code)).json();
     const tour =
       project?.campusTour === "bongsun-v1" && project?.sharedClass === true;
-    const photo = project?.campusModel?.frontPhoto;
+    const photo = zonePhoto(project?.campusModel, d.place);
     const zone: Zone | undefined = project?.zones?.[d.place];
     const ground = tour && isGroundPlan(d);
     if (ground && !d.items.every((item) => onGround(d.place, item)))
@@ -132,7 +133,7 @@ export async function POST(req: Request) {
     // Only a verified class can select a bundled scene. No path comes from the client.
     const source = tour
       ? sharp(path.join(process.cwd(), "public", sceneUrl(d.place)))
-      : sharp(Buffer.from(photo.split(",")[1], "base64"), {
+      : sharp(Buffer.from(photo!.split(",")[1], "base64"), {
           limitInputPixels: 24000000,
         })
           .rotate()

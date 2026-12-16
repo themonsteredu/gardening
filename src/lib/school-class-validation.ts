@@ -1,3 +1,4 @@
+import { layoutOverlap, MAX_LAYOUT_PHOTOS } from "./school-layout";
 import {zonesSchema} from "./florist";
 import { z } from "zod";
 import { findLandscapeMaterial } from "@/data/landscape-materials";
@@ -20,7 +21,32 @@ function rasterDataUrl(maxLength: number) {
   }, "이미지 형식이나 용량을 확인해 주세요.");
 }
 
+const fraction = z.number().min(0).max(1);
+const viewId = z.number().int().min(0).max(MAX_LAYOUT_PHOTOS - 1);
+const layoutSchema = z.strictObject({
+  summary:z.string().max(300),
+  northUp:z.boolean(),
+  views:z.array(z.strictObject({
+    image:rasterDataUrl(185_000), note:z.string().max(150),groundLine:fraction
+  })).min(1).max(MAX_LAYOUT_PHOTOS),
+  landmarks:z.array(z.strictObject({
+    name:z.string().trim().min(1).max(30),kind:z.enum(["building","path","field","green"]),
+    x:fraction,y:fraction,w:fraction,h:fraction
+  })).max(8),
+  sites:z.array(z.strictObject({
+    name:z.string().trim().min(1).max(30),
+    photos:z.array(viewId).min(1).max(MAX_LAYOUT_PHOTOS),
+    note:z.string().max(160),
+    certainty:z.enum(["matched","estimated","unknown","teacher"]),
+    x:fraction,y:fraction
+  })).min(1).max(6),
+  assignments:z.array(z.number().int().min(0).max(5)).length(6)
+}).refine(l=>l.assignments.every(i=>i<l.sites.length)&&l.sites.every((site,i)=>
+  l.assignments.includes(i)&&new Set(site.photos).size===site.photos.length&&site.photos.every(v=>v<l.views.length)
+),"사진과 구역의 연결을 확인해 주세요.");
+
 const campus = z.strictObject({
+  layout: layoutSchema.optional(),
   id: identifier,
   kind: z.enum(["generated", "bongsun"]),
   schoolName: z.string().trim().min(2).max(60),
@@ -46,7 +72,12 @@ const classCreation = z.strictObject({
   campus,
   className: z.string().trim().min(1).max(50),
   idempotencyKey: z.uuid().optional(),
-});
+}).refine(({ campus, zones }) => {
+  const layout = campus.layout;
+  if (!layout) return true;
+  return !!(campus.kind === "generated" && campus.survey && !campus.frontPhoto && zones?.every(z=>z.outline)
+    && !layoutOverlap(layout,zones));
+}, "장소마다 화단과 연결 사진을 확인해 주세요.");
 
 const coordinate = z.number().min(0).max(1);
 const point = z.strictObject({ x: coordinate, y: coordinate });

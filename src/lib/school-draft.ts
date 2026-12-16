@@ -17,6 +17,13 @@ export type SchoolDraft = {
   satelliteNote: string;
   campus: CampusModel;
   zones: Zone[];
+  // Teacher-only input references. Student classes contain just the reviewed layout.
+  spatial?: {
+    inputs: number;
+    excluded: number[];
+    uploads: number[];
+    sources: { view: number; url: string }[];
+  };
   zoneMode: "preset" | "reference" | "ai" | "divided" | "manual";
 };
 type Area = { name: string; points: Point[] };
@@ -29,7 +36,7 @@ export const emptyZones = (): Zone[] =>
     w: 1,
     h: 1,
   }));
-function polygon(z: Zone) {
+export function polygon(z: Zone) {
   return (
     z.outline?.map((p) => ({ x: z.x + p.x * z.w, y: z.y + p.y * z.h })) ?? []
   );
@@ -80,7 +87,7 @@ function split(z: Zone, axis: "x" | "y", fraction: number) {
   if (pair[0] && pair[1]) return [pair[0], pair[1]];
 }
 // Only subdivide within a verified polygon. Do not place default rectangles on the school.
-export function prepareZones(areas: Area[], aspect = 1.8) {
+export function prepareZones(areas: Area[], aspect = 1.8, target = 6) {
   const valid: Zone[] = [];
   for (const a of areas) {
     if (
@@ -91,15 +98,15 @@ export function prepareZones(areas: Area[], aspect = 1.8) {
     const z = outlineZone(a.name.trim().slice(0, 30) || "화단", a.points);
     if (z && !valid.some((v) => intersects(polygon(v), a.points)))
       valid.push(z);
-    if (valid.length === 6) break;
+    if (valid.length === target) break;
   }
   const original = valid.length;
-  while (valid.length < 6) {
+  while (valid.length < target) {
     const order = [...valid].sort((a, b) => b.w * b.h - a.w * a.h);
     const didSplit = order.some((z) => {
       const first = z.w * aspect > z.h ? "x" : "y";
       const second = first === "x" ? "y" : "x";
-      const t = 6 - valid.length === 2 ? 1 / 3 : 0.5;
+      const t = target - valid.length === 2 ? 1 / 3 : 0.5;
       const pair =
         split(z, first, t) ??
         split(z, first, 0.5) ??

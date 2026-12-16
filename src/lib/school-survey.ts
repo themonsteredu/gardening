@@ -1,3 +1,6 @@
+import { analyzeLayout } from "./layout-vision";
+import { buildSchoolLayout } from "./layout-draft";
+import { MAX_LAYOUT_PHOTOS } from "./school-layout";
 import path from "node:path";
 import { readFile } from "node:fs/promises";
 import sharp from "sharp";
@@ -14,7 +17,7 @@ import { schoolSatellite } from "./school-satellite";
 import { prepareZones, type SchoolDraft } from "./school-draft";
 import { surveySchool } from "./school-vision";
 
-async function fitPhoto(buffer: Buffer) {
+async function fitPhoto(buffer: Buffer, limit = 168000) {
   const source = sharp(buffer, { limitInputPixels: 24000000 });
   const meta = await source.metadata();
   if (
@@ -42,7 +45,7 @@ async function fitPhoto(buffer: Buffer) {
       })
       .jpeg({ quality })
       .toBuffer();
-    if (out.length <= 168000)
+    if (out.length <= limit)
       return "data:image/jpeg;base64," + out.toString("base64");
   }
   return null;
@@ -117,8 +120,42 @@ export async function makeSchoolDraft(
     school.schoolCode === "7402271" &&
     school.schoolName === "봉선중학교" &&
     !photo;
+  // Several public angles can supply the same spatial evidence as uploaded
+  // photos. Preserve the separately authored Bongsun tour when no files were added.
+  const joint = !preset && !onlySources && photos.length > 1;
+  let spatial: Awaited<ReturnType<typeof analyzeLayout>> = null;
+  if (joint) {
+    const set: SchoolPhoto[] = [];
+    for (const item of photos) {
+      const url =
+        item.url.length <= 180000
+          ? item.url
+          : await fitPhoto(
+              Buffer.from(item.url.split(",")[1], "base64"),
+              134000,
+            ).catch(() => null);
+      if (url) set.push({ ...item, url });
+    }
+    spatial = await analyzeLayout({
+      schoolName: school.schoolName,
+      region: school.region,
+      photos: set.map((p) => p.url),
+      satellite: satellite ?? undefined,
+    });
+    if (spatial) {
+      const draft = buildSchoolLayout({
+        school,
+        location,
+        satellite,
+        photos: set,
+        uploadCount: 0,
+        analysis: spatial,
+      });
+      if (draft) return draft;
+    }
+  }
   const result =
-    onlySources || (!photos.length && !satellite)
+    onlySources || joint || (!photos.length && !satellite)
       ? null
       : await surveySchool({
           schoolName: school.schoolName,
@@ -185,22 +222,76 @@ export async function makeSchoolDraft(
     location,
     satellite,
     // Do not show rejected homepage portraits or posters as alternative classroom photos.
-    photos: result ? (selected ? [selected] : []) : photos,
+    photos: result || joint ? (selected ? [selected] : []) : photos,
     photoIndex: result && selected ? 0 : photoIndex,
     source,
-    analyzed: !!result,
-    photoNote: result?.photoNote ?? "",
-    satelliteNote: satellite ? (result?.satelliteNote ?? "") : "",
+    analyzed: !!(result || spatial),
+    photoNote: result?.photoNote ?? spatial?.summary ?? "",
+    satelliteNote: satellite
+      ? (result?.satelliteNote ?? spatial?.satelliteNote ?? "")
+      : "",
     campus,
     zones: preset ? tourZones : zones,
     zoneMode: preset ? "preset" : zoneMode,
   };
 }
 
-export async function checkTeacherPhoto(data: string) {
+export async function checkTeacherPhoto(data: string, limit = 168000) {
   if (!/^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z\d+/]+=*$/.test(data))
     return null;
   return fitPhoto(
     Buffer.from(data.slice(data.indexOf(",") + 1), "base64"),
+    limit,
   ).catch(() => null);
+}
+
+// Upload order stays fixed. Append site photographs only in the remaining
+// input slots, so an automatic website lookup cannot displace a teacher photo.
+export async function surveyWithPhotos(
+  school: DirectorySchool,
+  uploads: string[],
+  manual = false,
+): Promise<SchoolDraft | null> {
+  const [{ photos: official }, { location, satellite }] = await Promise.all([
+    manual || uploads.length >= MAX_LAYOUT_PHOTOS
+      ? Promise.resolve({ photos: [] as SchoolPhoto[] })
+      : evidence(school),
+    locateSchool(school).then(async (location) => ({
+      location,
+      satellite:
+        location && !manual
+          ? await schoolSatellite(location.lat, location.lon).catch(() => null)
+          : null,
+    })),
+  ]);
+  const photos = uploads.map((url, i) => ({
+    url,
+    label: "학교 사진 " + (i + 1),
+    originalUrl: "",
+  }));
+  for (const item of official) {
+    if (photos.length >= MAX_LAYOUT_PHOTOS) break;
+    const url = await fitPhoto(
+      Buffer.from(item.url.split(",")[1], "base64"),
+      134000,
+    ).catch(() => null);
+    if (url && !photos.some((p) => p.url === url))
+      photos.push({ ...item, url });
+  }
+  const analysis = manual
+    ? null
+    : await analyzeLayout({
+        schoolName: school.schoolName,
+        region: school.region,
+        photos: photos.map((p) => p.url),
+        satellite: satellite ?? undefined,
+      });
+  return buildSchoolLayout({
+    school,
+    location,
+    satellite,
+    photos,
+    uploadCount: uploads.length,
+    analysis,
+  });
 }

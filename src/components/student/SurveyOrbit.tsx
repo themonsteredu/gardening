@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { OrbitEditor } from "./OrbitEditor";
 import { PlantSizeControls } from "@/components/PlantSizeControls";
+import { zonePhoto } from "@/lib/school-layout";
 import type { CampusModel } from "@/lib/campus-model";
 import {
   defaultSize,
@@ -34,7 +35,12 @@ import s from "./OrbitEditor.module.css";
 import styles from "./SurveyOrbit.module.css";
 
 type Props = { campus: CampusModel; zones: Zone[] } & (
-  | { teacher: true; onZone?: (index: number) => void; others?: Plan[] }
+  | {
+      teacher: true;
+      initialPlace?: number;
+      onZone?: (index: number) => void;
+      others?: Plan[];
+    }
   | ({ teacher?: false } & ComponentProps<typeof OrbitEditor>)
 );
 type Drag = {
@@ -64,14 +70,46 @@ export function SurveyOrbit(props: Props) {
   if (!props.zones.length)
     return <p>전경 사진에서 화단을 정하면 학교 모형이 보여요.</p>;
   return (
-    <SurveyScene key={props.campus.id + "-" + props.zones.length} {...props} />
+    <SurveyScene
+      key={
+        props.campus.id +
+        "-" +
+        props.zones.length +
+        "-" +
+        (props.teacher ? (props.initialPlace ?? 0) : "student")
+      }
+      {...props}
+    />
   );
 }
 function SurveyScene(props: Props) {
-  const { campus, zones, teacher } = props;
+  const { campus, zones: allZones, teacher } = props;
   const editor = props.teacher ? null : props;
-  const [selected, select] = useState(0);
-  const plan = editor?.plan ?? localPlan(zones[selected], selected, 0);
+  const [selected, select] = useState(
+    props.teacher &&
+      props.initialPlace !== undefined &&
+      allZones[props.initialPlace]
+      ? props.initialPlace
+      : 0,
+  );
+  const plan = editor?.plan ?? localPlan(allZones[selected], selected, 0);
+  const layout = campus.layout;
+  const siteIndex = layout?.assignments[plan.place] ?? -1;
+  const site = layout?.sites[siteIndex];
+  const anchor = site ? layout?.views[site.photos[0]] : undefined;
+  // Every photo has its own coordinate frame. Preserve global A–F indices
+  // while removing polygons outside the currently visible site.
+  const zones = useMemo(
+    () =>
+      layout
+        ? allZones.map((z, i) =>
+            layout.assignments[i] === siteIndex
+              ? z
+              : { ...z, outline: undefined },
+          )
+        : allZones,
+    [allZones, layout, siteIndex],
+  );
   const others = props.others ?? none;
   const {
     active = -1,
@@ -102,7 +140,7 @@ function SurveyScene(props: Props) {
   const gesture = useRef<Drag | null>(null);
   const [w, h, ratio] = dimensions;
   const [image, loaded] = useState<{ src: string; photo?: HTMLImageElement }>();
-  const src = campus.frontPhoto;
+  const src = zonePhoto(campus, plan.place);
   useEffect(() => {
     if (!src) return;
     const photo = new Image();
@@ -118,7 +156,10 @@ function SurveyScene(props: Props) {
   const aspect = photo ? photo.naturalWidth / photo.naturalHeight : 16 / 9;
   const line = Math.max(
     0,
-    Math.min(campus.survey?.groundLine ?? 1, ...zones.map((zone) => zone.y)),
+    Math.min(
+      anchor?.groundLine ?? campus.survey?.groundLine ?? 1,
+      ...zones.filter((z) => z.outline).map((zone) => zone.y),
+    ),
   );
   const focus = whole ? undefined : zones[plan.place];
   const view = useMemo(
@@ -128,9 +169,9 @@ function SurveyScene(props: Props) {
   const plans = useMemo(() => {
     const list: Plan[] = [];
     for (const p of others)
-      if (zones[p.place] && !list[p.place]) list[p.place] = p;
+      if (zones[p.place]?.outline && !list[p.place]) list[p.place] = p;
     if (!teacher) list[plan.place] = plan;
-    if (draft) list[draft.place] = draft;
+    if (draft && zones[draft.place]?.outline) list[draft.place] = draft;
     return list;
   }, [others, plan, draft, teacher, zones]);
   const marks = useMemo(
@@ -140,7 +181,7 @@ function SurveyScene(props: Props) {
   const root = marks.find(
     (m) => m.plan.place === plan.place && m.index === active,
   );
-  const side = campus.survey?.fieldSide ?? "unknown";
+  const side = layout ? "unknown" : (campus.survey?.fieldSide ?? "unknown");
   // Field lies down-screen in the reference view. Rotate north with the ground.
   const north =
     { north: 180, south: 0, east: 90, west: 270, unknown: 0 }[side] - angle;
@@ -182,7 +223,7 @@ function SurveyScene(props: Props) {
     pointers.current.clear();
     const overview = i < 0;
     if (!overview) {
-      if (shared && i !== plan.place) return;
+      if ((shared && i !== plan.place) || !allZones[i]?.outline) return;
       if (teacher) select(i);
       if (teacher || i !== plan.place) props.onZone?.(i);
     }
@@ -404,7 +445,9 @@ function SurveyScene(props: Props) {
       onSelect(-1);
       onError(
         whole
-          ? "A~F에서 꾸밀 곳을 고르거나 화단을 눌러 보세요."
+          ? shared
+            ? "내 화단을 누르면 확대해서 꾸밀 수 있어요."
+            : "화단을 누르거나 표시된 구역을 골라 보세요."
           : "테두리 안에 놓아 주세요. 빈 곳을 끌면 학교가 돌아가요.",
       );
       return;
@@ -452,7 +495,7 @@ function SurveyScene(props: Props) {
             aria-pressed={whole}
             onClick={() => inspect(-1)}
           >
-            학교 전체
+            {layout ? "이 장소 전체" : "학교 전체"}
           </button>
         </div>
         {!shared && (
@@ -462,7 +505,7 @@ function SurveyScene(props: Props) {
             onChange={(e) => inspect(+e.target.value)}
           >
             {zones.map(({ name }, i) => (
-              <option key={i} value={i}>
+              <option key={i} value={i} disabled={!allZones[i]?.outline}>
                 {letters[i]} · {name}
               </option>
             ))}
@@ -474,6 +517,7 @@ function SurveyScene(props: Props) {
         data-survey-orbit="true"
         data-orbit-edit={!teacher}
         data-place={plan.place}
+        data-site={siteIndex >= 0 ? siteIndex : undefined}
         data-angle={Math.round(view.angle)}
         data-pitch={Math.round(pitch)}
         data-zoom={zoom.toFixed(3)}
@@ -532,7 +576,7 @@ function SurveyScene(props: Props) {
             data-planted={plan.items.length > 0}
           >
             {zones.map((zone, i) =>
-              i === plan.place || (whole && !shared) ? (
+              zone.outline && (i === plan.place || (whole && !shared)) ? (
                 <polygon
                   key={i}
                   data-bed={i}
@@ -624,7 +668,7 @@ function SurveyScene(props: Props) {
         ))}
         <span className={s.tag + " " + styles.label}>
           {whole
-            ? "학교 전체"
+            ? site?.name || "학교 전체"
             : letters[plan.place] + " · " + zones[plan.place].name}
           {" · "}
           {Math.round(view.angle) % 360}°
@@ -723,8 +767,11 @@ function SurveyScene(props: Props) {
       </div>
       <p className={s.hint}>{hint}</p>
       <small className={s.origin}>
-        학교 전경 사진을 바탕으로 만든 입체 모형이에요. 사진에 없는 부분과
-        화단의 깊이는 추정했어요. 뒤에서는 건물을 숨겨 화단을 보여줘요.
+        {layout
+          ? "이 장소의 화단 사진으로 만든 입체 모형이에요."
+          : "학교 전경 사진을 바탕으로 만든 입체 모형이에요."}{" "}
+        사진에 없는 부분과 화단의 깊이는 추정했어요. 뒤에서는 건물을 숨겨 화단을
+        보여줘요.
       </small>
     </div>
   );

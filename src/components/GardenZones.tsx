@@ -60,7 +60,9 @@ export function ZoneSetup({
   zones,
   change,
   onDrawing,
+  zoneLetters = letters,
 }: {
+  zoneLetters?: string;
   onDrawing?: (drawing: boolean) => void;
   photo: string;
   zones: Zone[];
@@ -82,16 +84,16 @@ export function ZoneSetup({
     box.scrollLeft = cx * box.scrollWidth - box.clientWidth / 2;
     box.scrollTop = cy * box.scrollHeight - box.clientHeight / 2;
   }, [cx, cy, zoom]);
-  const candidate = outlineZone(z.name.trim() || letters[i] + " 정원", points);
+  const candidate = outlineZone(z.name.trim() || zoneLetters[i] + " 정원", points);
   const count = zones.filter((v) => v.outline).length;
   function patch(v: Zone) {
     change(zones.map((a, k) => (k === i ? v : a)));
   }
   return (
     <div className={s.box}>
-      <h3>정원을 만들 수 있는 곳 · {count}/6</h3>
+      <h3>정원을 만들 수 있는 곳 · {count}/{zones.length}</h3>
       <p>
-        {count === 6
+        {count === zones.length
           ? "구역을 누르고 확대해서 경계를 확인하세요. 고칠 때만 화단 가장자리를 한 방향으로 3~12번 찍으세요."
           : "운동장과 건물을 피해 화단 가장자리를 한 방향으로 3~12번 찍으세요. 안쪽으로 꺾이는 화단은 나누어 지정하세요."}
       </p>
@@ -105,7 +107,7 @@ export function ZoneSetup({
             draw([]);
           }}
         >
-          {letters[k]}
+          {zoneLetters[k]}
           {v.outline ? " ✓" : ""}
         </button>
       ))}
@@ -152,7 +154,7 @@ export function ZoneSetup({
                   border: 0,
                 }}
               >
-                {letters[k]}
+                {zoneLetters[k]}
               </span>
             ) : null,
           )}
@@ -207,13 +209,13 @@ export function ZoneSetup({
         </div>
       </div>
       <label>
-        {letters[i]} 구역 이름{" "}
+        {zoneLetters[i]} 구역 이름{" "}
         <input
           maxLength={30}
           value={z.name}
           onChange={(e) => patch({ ...z, name: e.target.value })}
           onBlur={() => {
-            if (!z.name.trim()) patch({ ...z, name: letters[i] + " 정원" });
+            if (!z.name.trim()) patch({ ...z, name: zoneLetters[i] + " 정원" });
           }}
         />
       </label>
@@ -244,16 +246,16 @@ export function ZoneSetup({
           if (next >= 0) pick(next);
         }}
       >
-        {letters[i]} 구역 확정
+        {zoneLetters[i]} 구역 확정
       </button>
       <p aria-live="polite">
         {points.length >= 3 && !candidate
           ? "조금 더 넓게, 선이 교차하지 않도록 찍어 주세요."
           : points.length
             ? points.length + "개 점을 찍었어요. 확정하면 저장됩니다."
-            : count === 6
-              ? "여섯 구역이 준비됐어요. 바꾸려면 구역을 선택하고 경계를 다시 그리세요."
-              : "여섯 구역을 확정해 주세요. 모둠마다 같은 여섯 구역을 한 명씩 나눠 맡아요."}
+            : count === zones.length
+              ? "구역이 준비됐어요. 바꾸려면 구역을 선택하고 경계를 다시 그리세요."
+              : "표시된 구역을 확정해 주세요. 모둠마다 같은 여섯 구역을 한 명씩 나눠 맡아요."}
       </p>
     </div>
   );
@@ -271,9 +273,10 @@ export function ClassMap({ project }: { project: SchoolProject }) {
       {error && <p role="alert">{error}</p>}
       <TeamGardens
         seats={seats}
+        layout={project.campusModel?.layout}
         names={tour ? undefined : project.zones.map((v) => v.name)}
         photo={
-          tour
+          tour || project.campusModel?.layout
             ? undefined
             : project.campusModel?.frontPhoto ||
               "/assets/schools/bongsun/front-reference.jpg"

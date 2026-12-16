@@ -411,3 +411,41 @@
     animation: none;
   }
 }
+.uploader {
+  margin-top: 14px;
+  border-top: 1px solid #d9e2d9;
+  padding-top: 16px;
+}
+.uploader > strong {
+  display: block;
+  margin-bottom: 10px;
+}
+.uploader small {
+  color: #496e5e;
+  font-weight: 500;
+}
+.morePhotos {
+  border: 1px solid #c8d9ce;
+  border-radius: 12px;
+  margin: 20px 0;
+  padding: 0 18px;
+  background: #fff;
+}
+.morePhotos summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 14px 0;
+  color: #13553f;
+}
+.morePhotos p {
+  margin: 14px 0;
+}
+.search[data-files="true"] {
+  grid-template-columns: 1fr;
+}
+.search[data-files="true"] .cover {
+  display: none;
+}
+.uploader .actions {
+  margin-top: 18px;
+}

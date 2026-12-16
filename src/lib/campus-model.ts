@@ -1,3 +1,4 @@
+import type { SchoolLayout } from "./school-layout";
 import type { SchoolDraft } from "./school-draft";
 import type { SchoolProject } from "@/domain/models";
 import { PROJECT_STORAGE_KEY } from "./project-store";
@@ -16,6 +17,7 @@ export interface CampusModel {
     groundLine: number;
     fieldSide: "north" | "south" | "east" | "west" | "unknown";
   };
+  layout?: SchoolLayout;
   frontPhoto?: string;
   logo?: string;
   sourceUrl?: string;
