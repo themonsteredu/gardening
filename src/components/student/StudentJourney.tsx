@@ -18,7 +18,7 @@ interface StoredStudentContext {
   project: SchoolProject;
 }
 
-export function StudentJourney({ sessionId }: { sessionId: string }) {
+export function StudentJourney({ sessionId, practiceProject }: { sessionId: string; practiceProject?: SchoolProject }) {
   const fallbackContext = useMemo<StoredStudentContext>(() => ({
     session: {
       id: sessionId,
@@ -43,6 +43,10 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
   const teacherProject = useMemo(() => parseStoredProject(teacherProjectValue), [teacherProjectValue]);
   const storedContext = sessionContext ?? localContext;
   const context = useMemo(() => {
+    if (practiceProject) return {
+      session: {...fallbackContext.session, classroomId: practiceProject.id},
+      project: practiceProject,
+    };
     if(sessionId==="bongsun-tour")return {...fallbackContext,project:BONGSUN_PRACTICE_PROJECT};
     if (!storedContext) return { ...fallbackContext, project: teacherProject };
     try {
@@ -52,7 +56,7 @@ export function StudentJourney({ sessionId }: { sessionId: string }) {
     } catch {
       return { ...fallbackContext, project: teacherProject };
     }
-  }, [fallbackContext, storedContext, teacherProject, sessionId]);
+  }, [fallbackContext, storedContext, teacherProject, sessionId, practiceProject]);
   const classSnapshot = useBrowserStorageValue("local", getSharedProjectSnapshotStorageKey(context.project.id));
   const sessionProject = useMemo(() => {
     if (!context.project.sharedClass || !classSnapshot) return context.project;

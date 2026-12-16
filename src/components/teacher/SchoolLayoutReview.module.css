@@ -167,19 +167,229 @@
 }
 
 .moreSites {
-  background:#eff6f1;
-  padding:14px;
-  margin-bottom:14px;
-  border-radius:12px;
+  background: #eff6f1;
+  padding: 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
 }
 .moreSites > button {
-  margin:6px 12px;
-  padding:10px 14px;
-  border:0;
-  border-radius:8px;
-  background:#12533e;
-  color:white;
-  min-height:46px;
+  margin: 6px 12px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #12533e;
+  color: white;
+  min-height: 46px;
 }
-.moreSites summary {cursor:pointer;padding-top:10px}
-.moreSites .shots img {width:100px}
+.moreSites summary {
+  cursor: pointer;
+  padding-top: 10px;
+}
+.moreSites .shots img {
+  width: 100px;
+}
+
+.album {
+  min-width: 0;
+  container-type: inline-size;
+}
+.album .albumBar {
+  margin-bottom: 14px;
+  gap: 10px;
+}
+.albumBar h2 {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.album .albumBar b {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  padding: 0 8px;
+  height: 34px;
+  min-width: 34px;
+  font-size: 1.03rem;
+  color: #fff;
+  background: #154b3c;
+}
+.views {
+  display: inline-flex;
+  padding: 4px;
+  background: #e9efe9;
+  max-width: 100%;
+  border-radius: 12px;
+  gap: 3px;
+}
+.views button {
+  background: none;
+  color: #204f41;
+  border: none;
+  padding: 7px 13px;
+  min-height: 42px;
+  font-weight: 650;
+  border-radius: 9px;
+  line-height: 1.35;
+}
+.views button[aria-pressed="true"] {
+  background: #fff;
+  color: #0e5c46;
+  box-shadow: 0 1px 5px #1e58421f;
+}
+.frame {
+  position: relative;
+  background: #e6ece6;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+}
+.frame img {
+  width: 100%;
+  display: block;
+  height: 100%;
+  object-fit: contain;
+}
+.frame .counter {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: #fff;
+  background: #143b31df;
+  font-size: 0.9rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.frame button {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 12px;
+  display: grid;
+  place-items: center;
+  background: #103b32c9;
+  color: white;
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #ffffff66;
+}
+.frame button[data-next="true"] {
+  left: auto;
+  right: 12px;
+}
+.frame button[data-next="true"] svg {
+  transform: rotate(180deg);
+}
+.frame button:enabled:hover {
+  background: #103b32;
+}
+.frame + .views {
+  margin-top: 10px;
+}
+.strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 14px;
+}
+.strip button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  position: relative;
+  padding: 0;
+  text-align: left;
+  line-height: 1.4;
+  color: #1c463b;
+  border: 0;
+  background: none;
+  min-width: 0;
+  font-size: 0.91rem;
+  font-weight: 600;
+}
+.strip img {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+}
+.strip b {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 3px 8px;
+  background: #0d302dda;
+  color: #fff;
+  border-radius: 6px;
+  font-size: 0.91rem;
+}
+.strip button[aria-pressed="true"] {
+  color: #00684e;
+  font-weight: 750;
+}
+.strip button[aria-pressed="true"] img,
+.strip button:enabled:hover img {
+  outline: 3px solid #087d5b;
+  outline-offset: -3px;
+}
+.strip button[aria-pressed="true"] b {
+  background: #00684e;
+}
+.album .legend {
+  margin: 14px 0 18px;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.fold {
+  padding-inline: 16px;
+  background: #fff;
+  margin-bottom: 10px;
+  border: 1px solid #d2dfd5;
+  border-radius: 12px;
+}
+.fold > summary {
+  font-weight: 650;
+  padding-block: 14px;
+  cursor: pointer;
+}
+.fold[open] > summary {
+  border-bottom: 1px solid #d2dfd5;
+  margin-bottom: 12px;
+}
+.fold .site {
+  margin-top: 0;
+  padding: 0 0 16px;
+  border: 0;
+}
+@container (max-width: 680px) {
+  .strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .views {
+    width: 100%;
+  }
+  .views button {
+    flex: 1 1 auto;
+    font-size: 0.91rem;
+    padding-inline: 5px;
+  }
+  .frame button {
+    width: 44px;
+    height: 44px;
+    left: 6px;
+  }
+  .frame button[data-next="true"] {
+    right: 6px;
+  }
+  .frame .counter {
+    top: 8px;
+    left: 8px;
+    font-size: 0.8rem;
+    padding: 3px 9px;
+  }
+}

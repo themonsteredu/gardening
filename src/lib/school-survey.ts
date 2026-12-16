@@ -1,3 +1,4 @@
+import { makeBoseongDraft } from "./scene-packs";
 import { reviewGround } from "./layout-ground";
 import { analyzeLayout } from "./layout-vision";
 import { buildSchoolLayout } from "./layout-draft";
@@ -103,6 +104,10 @@ export async function makeSchoolDraft(
   onlySources = false,
   photo?: string,
 ): Promise<SchoolDraft> {
+  if (!photo && !onlySources) {
+    const prepared = makeBoseongDraft(school);
+    if (prepared) return prepared;
+  }
   const [{ photos, local }, { location, satellite }] = await Promise.all([
     photo
       ? Promise.resolve({
@@ -256,6 +261,10 @@ export async function surveyWithPhotos(
   uploads: string[],
   manual = false,
 ): Promise<SchoolDraft | null> {
+  if (!manual && uploads.length === 4) {
+    const prepared = makeBoseongDraft(school, uploads);
+    if (prepared) return prepared;
+  }
   const [{ photos: official }, { location, satellite }] = await Promise.all([
     manual || uploads.length >= MAX_LAYOUT_PHOTOS
       ? Promise.resolve({ photos: [] as SchoolPhoto[] })

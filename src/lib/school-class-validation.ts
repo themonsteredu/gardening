@@ -1,3 +1,4 @@
+import { BOSEONG_ID, isGardenScene } from "./scene-packs";
 import { layoutOverlap, MAX_LAYOUT_PHOTOS } from "./school-layout";
 import {zonesSchema} from "./florist";
 import { z } from "zod";
@@ -28,7 +29,7 @@ const layoutSchema = z.strictObject({
   summary:z.string().max(300),
   northUp:z.boolean(),
   views:z.array(z.strictObject({
-    image:rasterDataUrl(185_000), note:z.string().max(150),groundLine:fraction
+    image:rasterDataUrl(185_000).or(z.string().refine(isGardenScene)), note:z.string().max(150),groundLine:fraction
   })).min(1).max(MAX_LAYOUT_PHOTOS),
   landmarks:z.array(z.strictObject({
     name:z.string().trim().min(1).max(30),kind:z.enum(["building","path","field","green"]),
@@ -76,6 +77,9 @@ const classCreation = z.strictObject({
 }).refine(({ campus, zones }) => {
   const layout = campus.layout;
   if (!layout) return true;
+  const bundled = layout.views.filter(view => isGardenScene(view.image));
+  if (bundled.length && (campus.id !== BOSEONG_ID || new Set(bundled.map(view=>view.image)).size !== 6 ||
+      bundled.length !== 6 || (layout.mapPhoto !== undefined && isGardenScene(layout.views[layout.mapPhoto]?.image)))) return false;
   return !!(campus.kind === "generated" && campus.survey && !campus.frontPhoto && zones?.every(z=>z.outline)
     && !layoutOverlap(layout,zones));
 }, "장소마다 화단과 연결 사진을 확인해 주세요.");

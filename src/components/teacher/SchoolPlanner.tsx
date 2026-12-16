@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { ClassMap, ZoneSetup } from "@/components/GardenZones";
 import { TeacherWalk } from "@/components/CampusWalk";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/school-draft";
 import { layoutReady } from "@/lib/school-layout";
 import { SchoolPhotos } from "./SchoolPhotos";
+import { isGardenScene, withBoseongScenes } from "@/lib/scene-packs";
 import { draftFromClass } from "@/lib/reviewed-sites";
 import { SchoolLayoutReview } from "./SchoolLayoutReview";
 import { ClassJoinShare } from "./ClassJoinShare";
@@ -29,6 +30,12 @@ import s from "./SchoolPlanner.module.css";
 // A preparation can keep the full input order locally. Only the reviewed
 // campus and zones are sent when a class is opened.
 type TeacherDraft = SchoolDraft & { localUploads?: string[] };
+
+function hasScenes(draft?: SchoolDraft) {
+  return !!draft?.campus.layout?.views.some((view) =>
+    isGardenScene(view.image),
+  );
+}
 
 function Evidence({ draft }: { draft: SchoolDraft }) {
   const {
@@ -44,6 +51,8 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
     campus,
   } = draft;
   const selected = photos[photoIndex];
+  const sceneCount =
+    campus.layout?.views.filter((v) => isGardenScene(v.image)).length ?? 0;
   const sites = campus.layout?.sites ?? [];
   const editing = new Set(sites.map((site) => site.photos[0]));
   const linked = new Set(sites.flatMap((site) => site.photos));
@@ -56,14 +65,30 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
   return (
     <aside className={s.evidence}>
       <div className={s.info}>
-        <h3>{campus.layout ? "사진 분석 자료" : "학교 전경"}</h3>
-        {campus.layout && draft.spatial ? (
+        <h3>
+          {sceneCount
+            ? "학교 자료"
+            : campus.layout
+              ? "사진 분석 자료"
+              : "학교 전경"}
+        </h3>
+        {sceneCount && campus.layout ? (
+          <p>
+            AI 예상 공간 {sceneCount}곳
+            {campus.layout.views.length > sceneCount &&
+              " · 참고 자료 " +
+                (campus.layout.views.length - sceneCount) +
+                "장"}
+          </p>
+        ) : campus.layout && draft.spatial ? (
           <>
             <p>
-              전체 {draft.spatial.inputs}장 중 화단 편집 {editing.size}장
-              {" · "}참고 {linked.size - editing.size}장
+              전체 {draft.spatial.inputs}장 중 화단 편집 {editing.size}장{" · "}
+              참고 {linked.size - editing.size}장
               {linked.size < campus.layout.views.length &&
-                " · 미연결 " + (campus.layout.views.length - linked.size) + "장"}
+                " · 미연결 " +
+                  (campus.layout.views.length - linked.size) +
+                  "장"}
               {draft.spatial.excluded.length > 0 &&
                 " · 제외 " + draft.spatial.excluded.length + "장"}
             </p>
@@ -113,74 +138,84 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
           )}
         </div>
       </div>
-      {campus.layout?.mapPhoto !== undefined && !satellite ? (
+      {sceneCount &&
+      !satellite &&
+      campus.layout?.mapPhoto === undefined ? null : campus.layout?.mapPhoto !==
+          undefined && !satellite ? (
         <div className={s.info}>
           <h3>학교 지도</h3>
-          <p>사진 {campus.layout.mapPhoto + 1}을 기준으로 위치를 표시했어요. 실제 위치와 다르면 핀을 옮겨 주세요.</p>
+          <p>
+            사진 {campus.layout.mapPhoto + 1}을 기준으로 위치를 표시했어요. 실제
+            위치와 다르면 핀을 옮겨 주세요.
+          </p>
         </div>
-      ) : <div className={s.info}>
-        <h3>위성사진 {satellite && <small>북쪽 ↑</small>}</h3>
-        {satellite ? (
-          <>
-            <div className={s.satellite}>
-              <Image
-                alt={school.schoolName + " 주변 위성사진"}
-                unoptimized
-                src={satellite.image}
-                height={288}
-                width={288}
-              />
-              <span aria-hidden="true" />
-            </div>
-            <p>
-              가운데 원은 학교 기준점이에요. 가로 {satellite.meters}m, 원본 한
-              픽셀당 약 {satellite.resolution}m예요.
-            </p>
-            {analyzed && satelliteNote && (
+      ) : (
+        <div className={s.info}>
+          <h3>위성사진 {satellite && <small>북쪽 ↑</small>}</h3>
+          {satellite ? (
+            <>
+              <div className={s.satellite}>
+                <Image
+                  alt={school.schoolName + " 주변 위성사진"}
+                  unoptimized
+                  src={satellite.image}
+                  height={288}
+                  width={288}
+                />
+                <span aria-hidden="true" />
+              </div>
               <p>
-                <b>AI 판독　</b>
-                {satelliteNote}
+                가운데 원은 학교 기준점이에요. 가로 {satellite.meters}m, 원본 한
+                픽셀당 약 {satellite.resolution}m예요.
               </p>
-            )}
-            {direction && <p>운동장은 본관에서 {direction}쪽으로 추정해요.</p>}
-            <a
-              className={s.credit}
-              href={satellite.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {satellite.credit} ↗
-            </a>
-            {satellite.credit.includes("CC BY") && (
+              {analyzed && satelliteNote && (
+                <p>
+                  <b>AI 판독　</b>
+                  {satelliteNote}
+                </p>
+              )}
+              {direction && (
+                <p>운동장은 본관에서 {direction}쪽으로 추정해요.</p>
+              )}
               <a
                 className={s.credit}
-                href="https://creativecommons.org/licenses/by/4.0/"
+                href={satellite.url}
                 target="_blank"
                 rel="noreferrer"
               >
-                이용 조건 ↗
+                {satellite.credit} ↗
               </a>
-            )}
-          </>
-        ) : (
-          <p className={s.warning}>
-            {location
-              ? "학교 좌표는 확인했지만 위성영상을 불러오지 못했어요."
-              : "학교 좌표가 확인되지 않아 위성사진을 표시할 수 없어요."}{" "}
-            위성 대조는 생략했어요.
-          </p>
-        )}
-        {location && (
-          <a
-            className={s.credit}
-            target="_blank"
-            rel="noreferrer"
-            href={location.url}
-          >
-            위치 자료 · {location.source} ↗
-          </a>
-        )}
-      </div>}
+              {satellite.credit.includes("CC BY") && (
+                <a
+                  className={s.credit}
+                  href="https://creativecommons.org/licenses/by/4.0/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  이용 조건 ↗
+                </a>
+              )}
+            </>
+          ) : (
+            <p className={s.warning}>
+              {location
+                ? "학교 좌표는 확인했지만 위성영상을 불러오지 못했어요."
+                : "학교 좌표가 확인되지 않아 위성사진을 표시할 수 없어요."}{" "}
+              위성 대조는 생략했어요.
+            </p>
+          )}
+          {location && (
+            <a
+              className={s.credit}
+              target="_blank"
+              rel="noreferrer"
+              href={location.url}
+            >
+              위치 자료 · {location.source} ↗
+            </a>
+          )}
+        </div>
+      )}
     </aside>
   );
 }
@@ -200,14 +235,18 @@ type Opened = { project: SchoolProject; teacherKey: string };
 const countZones = (draft: SchoolDraft) =>
   draft.zones.filter((z) => z.outline).length;
 
-function draftUploads(draft?: TeacherDraft) {
-  if (draft?.localUploads) return draft.localUploads;
+function draftUploads(draft?: TeacherDraft): string[] {
   const layout = draft?.campus.layout;
-  return layout
-    ? (draft?.spatial?.uploads.map((i) => layout.views[i].image) ?? [])
-    : draft?.source === "teacher" && draft.campus.frontPhoto
-      ? [draft.campus.frontPhoto]
-      : [];
+  const sources =
+    draft?.localUploads ??
+    (layout
+      ? (draft?.spatial?.uploads.map((i) => layout.views[i]?.image) ?? [])
+      : draft?.source === "teacher" && draft.campus.frontPhoto
+        ? [draft.campus.frontPhoto]
+        : []);
+  return sources.filter(
+    (src): src is string => !!src && src.startsWith("data:image/"),
+  );
 }
 
 export function SchoolPlanner() {
@@ -240,22 +279,30 @@ export function SchoolPlanner() {
       controller.current = pending;
       void Promise.resolve().then(async () => {
         if (!active) return;
-        wait("기존 수업의 학교 사진으로 새 배치도를 준비하고 있어요.");
+        wait("기존 수업에서 학교 사진과 정원 공간을 불러오고 있어요.");
         try {
-          const res = await fetch("/api/school-classes/" + code, {signal:pending.signal,cache:"no-store"});
+          const res = await fetch("/api/school-classes/" + code, {
+            signal: pending.signal,
+            cache: "no-store",
+          });
           if (!res.ok) throw new Error();
-          const {project} = await res.json();
+          const { project } = await res.json();
           const copy = draftFromClass(project);
           if (!copy) throw new Error();
           if (!active || pending.signal.aborted) return;
           show(copy);
           pick(draftUploads(copy));
-          type(copy.school.region+" "+copy.school.schoolName);
-          say("기존 수업에서 사진을 가져온 수정안이에요. 원래 수업과 학생 작품은 그대로 유지됩니다. 확인 후 새 수업을 열어 주세요.");
+          type(copy.school.region + " " + copy.school.schoolName);
+          say(
+            "기존 수업과 학생 작품은 그대로 유지돼요. 공간을 확인하고 새 수업을 열어 주세요.",
+          );
         } catch {
-          if(active && !pending.signal.aborted)warn("수업 사진을 가져오지 못했어요. 아래 저장한 학교에서 다시 열어 주세요.");
+          if (active && !pending.signal.aborted)
+            warn(
+              "수업 사진을 가져오지 못했어요. 아래 저장한 학교에서 다시 열어 주세요.",
+            );
         } finally {
-          if(active && controller.current===pending)wait("");
+          if (active && controller.current === pending) wait("");
         }
       });
     }
@@ -319,7 +366,7 @@ export function SchoolPlanner() {
             ? "사진 " +
               uploads.length +
               "장과 학교 자료를 대조해 건물과 화단 위치를 연결하고 있어요."
-            : "학교 홈페이지와 위성사진을 확인하고 있어요."),
+            : "수업에 사용할 수 있는 학교 자료를 찾고 있어요."),
     );
     resetMessages();
     choose([]);
@@ -340,7 +387,13 @@ export function SchoolPlanner() {
       if (!draft && uploads.length && !manual && res.status === 422)
         offerManual(school);
       if (!res.ok) throw new Error(data.error || "자료를 찾지 못했어요.");
-      if (draft && uploads.length && !manual && !data.analyzed) {
+      if (
+        draft &&
+        uploads.length &&
+        !manual &&
+        !data.analyzed &&
+        !hasScenes(data)
+      ) {
         warn(
           "AI 판독에 실패했어요. 올린 사진은 그대로 있어요. 다시 분석하거나 직접 위치를 연결해 주세요.",
         );
@@ -393,7 +446,13 @@ export function SchoolPlanner() {
       if (controller.current === pending) wait("");
     }
   }
-  const preset = draft?.zoneMode === "preset";
+  const scenes = hasScenes(draft);
+  const sceneOption = useMemo(() => {
+    if (!draft || scenes) return;
+    const converted = withBoseongScenes(draft);
+    return hasScenes(converted) ? converted : undefined;
+  }, [draft, scenes]);
+  const preset = !draft?.campus.layout && draft?.zoneMode === "preset";
   const count = draft ? countZones(draft) : 0;
   const layout = draft?.campus.layout;
   const excludedUploads = draft?.spatial?.excluded.filter(
@@ -508,7 +567,7 @@ export function SchoolPlanner() {
   return (
     <div className={s.page}>
       <AppHeader compact current="teacher" />
-      <main className={s.main}>
+      <main className={s.main} data-scenes={scenes && !shared}>
         <nav>
           <Link href="/teacher">← 수업 설계실</Link>
           {!draft ? (
@@ -535,8 +594,9 @@ export function SchoolPlanner() {
               <span className={s.kicker}>MOAKIT SCHOOL+　/　플로리스트</span>
               <h1>우리 학교 정원 수업 준비</h1>
               <p>
-                여러 각도에서 찍은 사진과 학교 홈페이지, 위성사진을 AI가 함께
-                살펴보고 건물과 화단을 한 배치도에 연결해요.
+                학교 사진을 여러 장 올리면 AI가 건물과 화단의 위치를 비교해
+                배치도에 연결해요. 학교 홈페이지와 위성사진도 확보한 경우에 함께
+                살펴봐요.
               </p>
               <form id="school-search" onSubmit={search}>
                 <label htmlFor="lookup">
@@ -569,7 +629,11 @@ export function SchoolPlanner() {
               </form>
               <div className={s.examples}>
                 입력 예시
-                {["광주 남구 문성중학교", "bongsun.jge.ms.kr"].map((text) => (
+                {[
+                  "전남 보성초등학교",
+                  "광주 남구 문성중학교",
+                  "bongsun.jge.ms.kr",
+                ].map((text) => (
                   <button
                     key={text}
                     type="button"
@@ -655,8 +719,9 @@ export function SchoolPlanner() {
             {manualSchool && !busy && uploads.length > 0 && (
               <div className={s.manualRetry}>
                 <span>
-                  {manualSchool.region} {manualSchool.schoolName}에 올린 사진 {uploads.length}장을 그대로 쓸 수 있어요.
-                  학생 얼굴이 보이는 사진은 먼저 삭제해 주세요.
+                  {manualSchool.region} {manualSchool.schoolName}에 올린 사진{" "}
+                  {uploads.length}장을 그대로 쓸 수 있어요. 학생 얼굴이 보이는
+                  사진은 먼저 삭제해 주세요.
                 </span>
                 <button
                   type="button"
@@ -743,28 +808,73 @@ export function SchoolPlanner() {
             <header className={s.heading}>
               <div>
                 <span className={s.kicker}>
-                  {layout?.mapPhoto !== undefined ? "사진 대조 · 정원 수정안" : draft.analyzed
-                    ? layout && !count ? "화단 경계 확인 필요" : "AI 판독 완료"
-                    : "학교 자료 확인"}　/　
+                  {scenes
+                    ? "AI 정원 수업"
+                    : layout?.mapPhoto !== undefined
+                      ? "사진 대조 · 정원 수정안"
+                      : draft.analyzed
+                        ? layout && !count
+                          ? "화단 경계 확인 필요"
+                          : "AI 판독 완료"
+                        : "학교 자료 확인"}
+                  　/　
                   {draft.school.region}
                 </span>
                 <h1>{draft.school.schoolName}</h1>
-                <p>{draft.school.address || draft.school.region}</p>
+                {!scenes && (
+                  <p>{draft.school.address || draft.school.region}</p>
+                )}
               </div>
-              <button
-                type="button"
-                disabled={
-                  !!busy ||
-                  drawing ||
-                  processing ||
-                  dirty ||
-                  (!layout && !preset && !draft.campus.frontPhoto)
-                }
-                onClick={() => void save()}
-              >
-                이 기기에 학교 저장
-              </button>
+              <div className={s.headActions}>
+                {scenes && draft.school.schoolCode === "8602014" && (
+                  <Link
+                    href="/preview/boseong"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    prefetch={false}
+                  >
+                    학생 화면에서 연습 ↗
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    !!busy ||
+                    drawing ||
+                    processing ||
+                    dirty ||
+                    (!layout && !preset && !draft.campus.frontPhoto)
+                  }
+                  onClick={() => void save()}
+                >
+                  이 기기에 학교 저장
+                </button>
+              </div>
             </header>
+            {sceneOption && !dirty && (
+              <div className={s.convert}>
+                <div>
+                  <strong>보성초 AI 정원 6곳</strong>
+                  <p>
+                    학교 사진을 참고해 만든 여섯 장면으로 바꿔 보세요. 기존
+                    수업은 유지되며 이 수정안의 화단 경계가 바뀌어요.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={s.primary}
+                  disabled={!!busy || processing || drawing}
+                  onClick={() => {
+                    load({ ...sceneOption, localUploads: uploads });
+                    say(
+                      "넓은 화단 여섯 곳을 준비했어요. 확인 후 새 수업을 열어 주세요.",
+                    );
+                  }}
+                >
+                  AI 예상 공간 6곳 적용
+                </button>
+              </div>
+            )}
             {note && (
               <p role="status" className={s.status}>
                 {note}
@@ -772,8 +882,8 @@ export function SchoolPlanner() {
             )}
             {!dirty && !!excludedUploads?.length && (
               <p className={s.warning} role="status">
-                올린 순서로 {excludedUploads.join("번, ")}번 사진이 분석 결과에서 빠졌어요.
-                아래 목록에 남아 있어 다시 분석할 수 있어요.
+                올린 순서로 {excludedUploads.join("번, ")}번 사진이 분석
+                결과에서 빠졌어요. 아래 목록에 남아 있어 다시 분석할 수 있어요.
               </p>
             )}
             <details
@@ -790,8 +900,9 @@ export function SchoolPlanner() {
               </summary>
               {picker}
               <p>
-                현재 목록의 사진을 모두 함께 분석해요. 다시 분석하면 수정한
-                구역이 새 배치도로 바뀝니다.
+                {scenes
+                  ? "추가한 원본 사진을 함께 분석해 새 배치도를 만들어요. 다시 분석하면 현재 AI 예상 공간과 화단 경계가 바뀔 수 있어요."
+                  : "현재 목록의 사진을 모두 함께 분석해요. 다시 분석하면 수정한 구역이 새 배치도로 바뀝니다."}
               </p>
               <div className={s.actions}>
                 <button
@@ -837,13 +948,16 @@ export function SchoolPlanner() {
                 {error}
               </p>
             )}
-            {!dirty && layout?.sites.length === 1 &&
-              (layout.views.length > 1 || (draft.localUploads?.length ?? 0) > 1) && (
-              <p role="status" className={s.warning}>
-                <strong>여섯 구역이 모두 한 장소에 있어요.</strong>{" "}
-                다른 곳도 꾸미려면 아래 ‘장소 나누기’에서 구역을 옮겨 주세요.
-              </p>
-            )}
+            {!dirty &&
+              !sceneOption &&
+              layout?.sites.length === 1 &&
+              (layout.views.length > 1 ||
+                (draft.localUploads?.length ?? 0) > 1) && (
+                <p role="status" className={s.warning}>
+                  <strong>여섯 구역이 모두 한 장소에 있어요.</strong> 다른 곳도
+                  꾸미려면 아래 ‘장소 나누기’에서 구역을 옮겨 주세요.
+                </p>
+              )}
             <div className={s.layout}>
               <div className={s.left}>
                 {layout ? (
@@ -971,7 +1085,7 @@ export function SchoolPlanner() {
                       {drawing
                         ? "그리던 구역을 확정하거나 점을 취소해 주세요."
                         : dirty
-                          ? "변경된 사진을 먼저 적용해 주세요."
+                          ? "‘학교 사진 추가 · 다시 분석’에서 사진 변경을 적용하거나 취소해 주세요."
                           : "여섯 구역을 모두 확인하면 수업을 열 수 있어요."}
                     </p>
                   )}

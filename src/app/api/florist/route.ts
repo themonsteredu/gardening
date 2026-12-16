@@ -1,3 +1,4 @@
+import { isGardenScene } from "@/lib/scene-packs";
 import sharp from "sharp";
 import { zonePhoto } from "@/lib/school-layout";
 import path from "node:path";
@@ -133,6 +134,8 @@ export async function POST(req: Request) {
     // Only a verified class can select a bundled scene. No path comes from the client.
     const source = tour
       ? sharp(path.join(process.cwd(), "public", sceneUrl(d.place)))
+      : isGardenScene(photo)
+      ? sharp(path.join(process.cwd(), "public", photo!))
       : sharp(Buffer.from(photo!.split(",")[1], "base64"), {
           limitInputPixels: 24000000,
         })

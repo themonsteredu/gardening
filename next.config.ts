@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
     "/api/school-survey": ["./public/assets/schools/*/front-reference.jpg"],
     "/api/florist": [
       "./public/assets/photoreal/*",
+      "./public/assets/schools/boseong/garden/*.webp",
       "./public/assets/schools/bongsun/tour/*.webp",
     ],
   },

@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { OrbitEditor } from "./OrbitEditor";
 import { PlantSizeControls } from "@/components/PlantSizeControls";
+import { isGardenScene } from "@/lib/scene-packs";
 import { zonePhoto } from "@/lib/school-layout";
 import type { CampusModel } from "@/lib/campus-model";
 import {
@@ -130,11 +131,12 @@ function SurveyScene(props: Props) {
   } = editor ?? {};
   const stage = useRef<HTMLDivElement>(null);
   const [dimensions, resize] = useState([0, 0, 1]);
-  const [whole, setWhole] = useState(overview);
+  const generated = isGardenScene(anchor?.image);
+  const [whole, setWhole] = useState(generated || overview);
   const [angle, rotate] = useState(0);
-  const [pitch, tilt] = useState(overview ? photoPitch : 47);
+  const [pitch, tilt] = useState(generated || overview ? photoPitch : 47);
   const [zoom, scale] = useState(1);
-  const [showPins, pins] = useState(true);
+  const [showPins, pins] = useState(!generated);
   const [draft, preview] = useState<Plan>();
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<Drag | null>(null);
@@ -221,8 +223,8 @@ function SurveyScene(props: Props) {
     gesture.current = null;
     preview(undefined);
     pointers.current.clear();
-    const overview = i < 0;
-    if (!overview) {
+    const overview = i < 0 || (generated && i !== plan.place);
+    if (i >= 0) {
       if ((shared && i !== plan.place) || !allZones[i]?.outline) return;
       if (teacher) select(i);
       if (teacher || i !== plan.place) props.onZone?.(i);
@@ -767,7 +769,7 @@ function SurveyScene(props: Props) {
       </div>
       <p className={s.hint}>{hint}</p>
       <small className={s.origin}>
-        {layout
+        {generated ? "보성초 사진을 참고한 AI 정원의 입체 모형이에요." : layout
           ? "이 장소의 화단 사진으로 만든 입체 모형이에요."
           : "학교 전경 사진을 바탕으로 만든 입체 모형이에요."}{" "}
         사진에 없는 부분과 화단의 깊이는 추정했어요. 뒤에서는 건물을 숨겨 화단을

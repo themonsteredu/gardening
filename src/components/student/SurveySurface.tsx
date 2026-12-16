@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import { isGardenScene } from "@/lib/scene-packs";
 import type { CampusModel } from "@/lib/campus-model";
 import { groundAnchor, groundAsset } from "@/lib/campus-tour";
 import {
@@ -152,6 +153,7 @@ function drawCampus(
     rise,
   } = v;
   const origin = project(0, g);
+  const garden = isGardenScene(photo?.getAttribute("src") ?? undefined);
   // Front elevation and ground meet at the same projected line. In reverse
   // view cut away the building, so it can never obscure the planting area.
   if (g > 0 && c > 0.001 && photo) {
@@ -180,7 +182,7 @@ function drawCampus(
   }
   // The facade photo has no side pixels. Expose a narrow estimated end
   // elevation using only this school's observed colours and floor count.
-  if (v.sideDepth > 0.001 && v.sideHeight > 0.001) {
+  if (!garden && v.sideDepth > 0.001 && v.sideHeight > 0.001) {
     const corner = project(s > 0 ? 0 : 1, g);
     ctx.save();
     ctx.translate(corner.x, corner.y);
@@ -244,11 +246,17 @@ function drawCampus(
     ctx.fillStyle = campus.wallColor;
     ctx.fillRect(0, 0, 1, 0.02);
   }
-  if (c < 0) {
+  if (!garden && c < 0) {
     ctx.fillStyle = campus.roofColor;
     ctx.fillRect(0, -0.056, 1, 0.056);
     ctx.fillStyle = "#ffffffab";
     ctx.fillRect(0, -0.006, 1, 0.006);
+  }
+  // The generated scene already contains the prepared soil with sun and shade.
+  // Do not paint an opaque replacement texture or a curb over the photograph.
+  if (garden) {
+    ctx.restore();
+    return;
   }
   for (const z of zones) {
     if (!z.outline?.length) continue;
