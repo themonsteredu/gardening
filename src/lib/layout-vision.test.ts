@@ -214,3 +214,34 @@ it("treats incomplete, refused, malformed or failed responses as unavailable", a
   fetch.mockRejectedValueOnce(new Error("timeout"));
   expect(await analyzeLayout(scene)).toBeNull();
 });
+
+it("keeps distinct planting sites in the same wide photo and a separate reference map", async () => {
+  const views = analysis.views.map((view) =>
+    view.index === 3
+      ? { ...view, groundLine: 0, note: "배치도 · 운동장과 건물" }
+      : view,
+  );
+  const sites = [
+    analysis.sites[0],
+    {
+      ...analysis.sites[1],
+      photos: [2, 0],
+      areas: [
+        {
+          name: "나무 아래",
+          points: [
+            { x: 0.1, y: 0.52 },
+            { x: 0.25, y: 0.52 },
+            { x: 0.28, y: 0.82 },
+            { x: 0.11, y: 0.82 },
+          ],
+        },
+      ],
+    },
+  ];
+  const fetch = mock({ ...analysis, views, sites });
+  expect(await analyzeLayout(scene)).toMatchObject({ views, sites });
+  const instructions = JSON.parse(String(fetch.mock.calls[0][1].body)).instructions;
+  expect(instructions).toContain("여러 site가 같은 사진을 photos[0]으로 가질 수 있다");
+  expect(instructions).toContain("지도, 배치도, 위성영상과 usable=false인 사진은 photos에서 제외한다");
+});

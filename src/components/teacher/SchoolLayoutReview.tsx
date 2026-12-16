@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { reviewedSites } from "@/lib/reviewed-sites";
 import { SchoolMap } from "@/components/SchoolMap";
 import { ZoneSetup, letters } from "@/components/GardenZones";
 import { SurveyOrbit } from "@/components/student/SurveyOrbit";
@@ -42,6 +43,7 @@ export function SchoolLayoutReview({
   const [notice, say] = useState("");
   const { sites, views, assignments } = layout;
   const site = sites[active];
+  const reviewed = useMemo(() => layout.sites.length===1 ? reviewedSites(draft) : undefined,[draft,layout.sites.length]);
   const ids = siteZones(layout, active);
   const labels = ids.map((i) => letters[i]).join("");
   const anchor = site.photos[0];
@@ -239,11 +241,35 @@ export function SchoolLayoutReview({
         </b>
       </header>
       <p>{layout.summary}</p>
-      {!draft.analyzed && (
+      {!draft.analyzed && layout.mapPhoto===undefined && draft.zoneMode==="manual" && !done && (
         <p className={s.alert}>
           AI 판독 결과가 없어 사진별로 임시 위치를 표시했어요. 다시 분석하거나
           장소를 직접 연결해 주세요.
         </p>
+      )}
+      {sites.length<6 && (
+        <div className={s.moreSites}>
+          <strong>장소 나누기</strong>
+          {reviewed && (
+            <button type="button" disabled={freeze} onClick={()=>{
+              remember(draft);
+              update(reviewed);
+              select(0);
+              say("지도에 여섯 장소를 연결했어요. A~F를 눌러 경계를 확인해 주세요.");
+            }}>보성초 6곳으로 나누기</button>
+          )}
+          <details>
+            <summary>사진에서 새 장소 추가</summary>
+            <p>같은 전경도 여러 구역에 쓸 수 있어요. 한 구역을 새 장소로 옮기면 해당 경계만 다시 그려요.</p>
+            <div className={s.shots}>
+              {views.map((view,i)=>i===layout.mapPhoto || (view.groundLine===0 && /지도|배치도|위성/.test(view.note)) ? null :
+                <button type="button" key={i} disabled={freeze} onClick={()=>separate(i)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={view.image} alt="" />사진 {i+1}에 추가
+                </button>)}
+            </div>
+          </details>
+        </div>
       )}
       <SchoolMap
         layout={layout}
@@ -317,19 +343,19 @@ export function SchoolLayoutReview({
                     <input
                       type="checkbox"
                       checked={site.photos.includes(i)}
-                      disabled={anchor === i}
+                      disabled={anchor === i || layout.mapPhoto===i}
                       onChange={(e) => relink(i, e.target.checked)}
                     />
                     사진 {i + 1}
                   </label>
                   <button
                     type="button"
-                    disabled={anchor === i}
+                    disabled={anchor === i || layout.mapPhoto===i}
                     onClick={() => changeAnchor(i)}
                   >
                     {i === anchor ? "현재 편집 사진" : "편집 사진으로"}
                   </button>
-                  {sites.length < 6 &&
+                  {sites.length < 6 && i !== layout.mapPhoto &&
                     !sites.some((v) => v.photos[0] === i) && (
                       <button type="button" onClick={() => separate(i)}>
                         새 장소로 분리

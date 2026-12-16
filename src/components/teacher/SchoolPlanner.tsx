@@ -21,9 +21,14 @@ import {
 } from "@/lib/school-draft";
 import { layoutReady } from "@/lib/school-layout";
 import { SchoolPhotos } from "./SchoolPhotos";
+import { draftFromClass } from "@/lib/reviewed-sites";
 import { SchoolLayoutReview } from "./SchoolLayoutReview";
 import { ClassJoinShare } from "./ClassJoinShare";
 import s from "./SchoolPlanner.module.css";
+
+// A preparation can keep the full input order locally. Only the reviewed
+// campus and zones are sent when a class is opened.
+type TeacherDraft = SchoolDraft & { localUploads?: string[] };
 
 function Evidence({ draft }: { draft: SchoolDraft }) {
   const {
@@ -39,6 +44,10 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
     campus,
   } = draft;
   const selected = photos[photoIndex];
+  const sites = campus.layout?.sites ?? [];
+  const editing = new Set(sites.map((site) => site.photos[0]));
+  const linked = new Set(sites.flatMap((site) => site.photos));
+  if (campus.layout?.mapPhoto !== undefined) linked.add(campus.layout.mapPhoto);
   const side = campus.survey?.fieldSide;
   const direction =
     side && side !== "unknown"
@@ -51,16 +60,13 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
         {campus.layout && draft.spatial ? (
           <>
             <p>
-              전체 {draft.spatial.inputs}장 중 {campus.layout.views.length}장을
-              배치도에 반영했어요. 직접 올린 사진 {draft.spatial.uploads.length}
-              장과 홈페이지 사진 {draft.spatial.sources.length}장이에요.
+              전체 {draft.spatial.inputs}장 중 화단 편집 {editing.size}장
+              {" · "}참고 {linked.size - editing.size}장
+              {linked.size < campus.layout.views.length &&
+                " · 미연결 " + (campus.layout.views.length - linked.size) + "장"}
+              {draft.spatial.excluded.length > 0 &&
+                " · 제외 " + draft.spatial.excluded.length + "장"}
             </p>
-            {draft.spatial.excluded.length > 0 && (
-              <p>
-                장소를 판독하기 어려운 사진 {draft.spatial.excluded.length}장은
-                제외했어요.
-              </p>
-            )}
             {draft.spatial.sources.map((v, i) => (
               <a
                 key={i}
@@ -107,7 +113,12 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
           )}
         </div>
       </div>
-      <div className={s.info}>
+      {campus.layout?.mapPhoto !== undefined && !satellite ? (
+        <div className={s.info}>
+          <h3>학교 지도</h3>
+          <p>사진 {campus.layout.mapPhoto + 1}을 기준으로 위치를 표시했어요. 실제 위치와 다르면 핀을 옮겨 주세요.</p>
+        </div>
+      ) : <div className={s.info}>
         <h3>위성사진 {satellite && <small>북쪽 ↑</small>}</h3>
         {satellite ? (
           <>
@@ -169,7 +180,7 @@ function Evidence({ draft }: { draft: SchoolDraft }) {
             위치 자료 · {location.source} ↗
           </a>
         )}
-      </div>
+      </div>}
     </aside>
   );
 }
@@ -189,7 +200,8 @@ type Opened = { project: SchoolProject; teacherKey: string };
 const countZones = (draft: SchoolDraft) =>
   draft.zones.filter((z) => z.outline).length;
 
-function draftUploads(draft?: SchoolDraft) {
+function draftUploads(draft?: TeacherDraft) {
+  if (draft?.localUploads) return draft.localUploads;
   const layout = draft?.campus.layout;
   return layout
     ? (draft?.spatial?.uploads.map((i) => layout.views[i].image) ?? [])
@@ -201,8 +213,9 @@ function draftUploads(draft?: SchoolDraft) {
 export function SchoolPlanner() {
   const [query, type] = useState("");
   const [choices, choose] = useState<DirectorySchool[]>([]);
-  const [saved, list] = useState<SchoolDraft[]>([]);
-  const [draft, show] = useState<SchoolDraft>();
+  const [saved, list] = useState<TeacherDraft[]>([]);
+  const [draft, show] = useState<TeacherDraft>();
+  const [manualSchool, offerManual] = useState<DirectorySchool>();
   const [busy, wait] = useState("");
   const [note, say] = useState("");
   const [error, warn] = useState("");
@@ -221,6 +234,31 @@ export function SchoolPlanner() {
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
+    const code = /^#review=([A-Z0-9]{6,10})$/i.exec(window.location.hash)?.[1];
+    if (code) {
+      const pending = new AbortController();
+      controller.current = pending;
+      void Promise.resolve().then(async () => {
+        if (!active) return;
+        wait("기존 수업의 학교 사진으로 새 배치도를 준비하고 있어요.");
+        try {
+          const res = await fetch("/api/school-classes/" + code, {signal:pending.signal,cache:"no-store"});
+          if (!res.ok) throw new Error();
+          const {project} = await res.json();
+          const copy = draftFromClass(project);
+          if (!copy) throw new Error();
+          if (!active || pending.signal.aborted) return;
+          show(copy);
+          pick(draftUploads(copy));
+          type(copy.school.region+" "+copy.school.schoolName);
+          say("기존 수업에서 사진을 가져온 수정안이에요. 원래 수업과 학생 작품은 그대로 유지됩니다. 확인 후 새 수업을 열어 주세요.");
+        } catch {
+          if(active && !pending.signal.aborted)warn("수업 사진을 가져오지 못했어요. 아래 저장한 학교에서 다시 열어 주세요.");
+        } finally {
+          if(active && controller.current===pending)wait("");
+        }
+      });
+    }
     listPreparations()
       .then((records) => {
         if (active) list(records);
@@ -239,8 +277,9 @@ export function SchoolPlanner() {
   function resetMessages() {
     say("");
     warn("");
+    offerManual(undefined);
   }
-  function resetDraft(value?: SchoolDraft) {
+  function resetDraft(value?: TeacherDraft) {
     show(value);
     report(undefined);
     pick(draftUploads(value));
@@ -261,7 +300,7 @@ export function SchoolPlanner() {
     creation.current = null;
     approve(false);
   }
-  function load(value: SchoolDraft) {
+  function load(value: TeacherDraft) {
     resetDraft(value);
     type(value.school.region + " " + value.school.schoolName);
     scroll();
@@ -297,16 +336,17 @@ export function SchoolPlanner() {
         signal: pending.signal,
       });
       const data = await res.json();
+      if (pending.signal.aborted) return;
+      if (!draft && uploads.length && !manual && res.status === 422)
+        offerManual(school);
       if (!res.ok) throw new Error(data.error || "자료를 찾지 못했어요.");
-      if (!pending.signal.aborted) {
-        if (draft && uploads.length && !manual && !data.analyzed) {
-          warn(
-            "AI 판독에 실패했어요. 올린 사진은 그대로 있어요. 다시 분석하거나 직접 위치를 연결해 주세요.",
-          );
-          return;
-        }
-        load(data);
+      if (draft && uploads.length && !manual && !data.analyzed) {
+        warn(
+          "AI 판독에 실패했어요. 올린 사진은 그대로 있어요. 다시 분석하거나 직접 위치를 연결해 주세요.",
+        );
+        return;
       }
+      load(uploads.length ? { ...data, localUploads: uploads } : data);
     } catch (e) {
       if (!pending.signal.aborted)
         warn(
@@ -356,6 +396,9 @@ export function SchoolPlanner() {
   const preset = draft?.zoneMode === "preset";
   const count = draft ? countZones(draft) : 0;
   const layout = draft?.campus.layout;
+  const excludedUploads = draft?.spatial?.excluded.filter(
+    (n) => n <= (draft.localUploads?.length ?? 0),
+  );
   const overlap = !!(
     draft &&
     !layout &&
@@ -375,7 +418,7 @@ export function SchoolPlanner() {
             !overlap &&
             draft.zones.every((z) => z.name.trim())))
     );
-  async function store(value: SchoolDraft) {
+  async function store(value: TeacherDraft) {
     await savePreparation(value);
     list((prev) => [
       value,
@@ -454,7 +497,7 @@ export function SchoolPlanner() {
         pick(photos);
         changed(!!draft);
         approve(false);
-        resetMessages();
+        if (!manualSchool || !photos.length) resetMessages();
       }}
       onBusy={read}
       disabled={!!busy || drawing}
@@ -607,9 +650,25 @@ export function SchoolPlanner() {
           </p>
         )}
         {!draft && error && (
-          <p role="alert" className={s.warning}>
+          <div role="alert" className={s.warning}>
             {error}
-          </p>
+            {manualSchool && !busy && uploads.length > 0 && (
+              <div className={s.manualRetry}>
+                <span>
+                  {manualSchool.region} {manualSchool.schoolName}에 올린 사진 {uploads.length}장을 그대로 쓸 수 있어요.
+                  학생 얼굴이 보이는 사진은 먼저 삭제해 주세요.
+                </span>
+                <button
+                  type="button"
+                  className={s.primary}
+                  disabled={processing}
+                  onClick={() => void prepare(manualSchool, true)}
+                >
+                  직접 위치 연결
+                </button>
+              </div>
+            )}
+          </div>
         )}
         {!draft && !busy && choices.length > 0 && (
           <div className={s.list}>
@@ -684,7 +743,9 @@ export function SchoolPlanner() {
             <header className={s.heading}>
               <div>
                 <span className={s.kicker}>
-                  {draft.analyzed ? "AI 판독 완료" : "학교 자료 확인"}　/　
+                  {layout?.mapPhoto !== undefined ? "사진 대조 · 정원 수정안" : draft.analyzed
+                    ? layout && !count ? "화단 경계 확인 필요" : "AI 판독 완료"
+                    : "학교 자료 확인"}　/　
                   {draft.school.region}
                 </span>
                 <h1>{draft.school.schoolName}</h1>
@@ -707,6 +768,12 @@ export function SchoolPlanner() {
             {note && (
               <p role="status" className={s.status}>
                 {note}
+              </p>
+            )}
+            {!dirty && !!excludedUploads?.length && (
+              <p className={s.warning} role="status">
+                올린 순서로 {excludedUploads.join("번, ")}번 사진이 분석 결과에서 빠졌어요.
+                아래 목록에 남아 있어 다시 분석할 수 있어요.
               </p>
             )}
             <details
@@ -768,6 +835,13 @@ export function SchoolPlanner() {
             {error && (
               <p role="alert" className={s.warning}>
                 {error}
+              </p>
+            )}
+            {!dirty && layout?.sites.length === 1 &&
+              (layout.views.length > 1 || (draft.localUploads?.length ?? 0) > 1) && (
+              <p role="status" className={s.warning}>
+                <strong>여섯 구역이 모두 한 장소에 있어요.</strong>{" "}
+                다른 곳도 꾸미려면 아래 ‘장소 나누기’에서 구역을 옮겨 주세요.
               </p>
             )}
             <div className={s.layout}>

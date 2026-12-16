@@ -24,6 +24,7 @@ function rasterDataUrl(maxLength: number) {
 const fraction = z.number().min(0).max(1);
 const viewId = z.number().int().min(0).max(MAX_LAYOUT_PHOTOS - 1);
 const layoutSchema = z.strictObject({
+  mapPhoto:viewId.optional(),
   summary:z.string().max(300),
   northUp:z.boolean(),
   views:z.array(z.strictObject({
@@ -41,7 +42,7 @@ const layoutSchema = z.strictObject({
     x:fraction,y:fraction
   })).min(1).max(6),
   assignments:z.array(z.number().int().min(0).max(5)).length(6)
-}).refine(l=>l.assignments.every(i=>i<l.sites.length)&&l.sites.every((site,i)=>
+}).refine(l=>(l.mapPhoto===undefined || (l.mapPhoto<l.views.length && !l.sites.some(s=>s.photos[0]===l.mapPhoto)))&&l.assignments.every(i=>i<l.sites.length)&&l.sites.every((site,i)=>
   l.assignments.includes(i)&&new Set(site.photos).size===site.photos.length&&site.photos.every(v=>v<l.views.length)
 ),"사진과 구역의 연결을 확인해 주세요.");
 

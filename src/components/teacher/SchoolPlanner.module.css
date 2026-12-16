@@ -227,6 +227,16 @@
   color: #794215;
   background: #fff0d9;
 }
+.manualRetry {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.manualRetry span {
+  flex: 1 1 280px;
+}
 .status button {
   margin-left: auto;
 }

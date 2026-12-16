@@ -120,6 +120,7 @@ export function SchoolMap({
     return () => observer.disconnect();
   }, []);
 
+  const mapImage = layout.mapPhoto === undefined ? undefined : layout.views[layout.mapPhoto]?.image;
   const { w, h } = size;
   const { pins, captions } = positionLabels(layout, w, h);
   const movable = !!onMove && !disabled;
@@ -172,11 +173,11 @@ export function SchoolMap({
     <section className={s.map} aria-label="학교 배치도">
       <div className={s.heading}>
         <strong>학교 배치도</strong>
-        <span>사진으로 추정한 위치와 크기예요.</span>
+        <span>{mapImage ? "올린 지도 위에 예상 위치를 표시했어요." : "사진으로 추정한 위치와 크기예요."}</span>
         {layout.northUp && <b>↑ 북쪽</b>}
       </div>
       <div className={s.content}>
-        <div className={s.paper} data-place={movable && !!selected}>
+        <div className={s.paper} data-image={!!mapImage} data-place={movable && !!selected}>
           <div
             className={s.board}
             ref={board}
@@ -188,7 +189,11 @@ export function SchoolMap({
             onPointerCancel={cancel}
             onLostPointerCapture={cancel}
           >
-            {layout.landmarks.map((l, i) => (
+            {mapImage && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className={s.baseMap} alt="등록한 학교 지도" src={mapImage} draggable={false} />
+            )}
+            {!mapImage && layout.landmarks.map((l, i) => (
               <span
                 key={i}
                 className={s.footprint}

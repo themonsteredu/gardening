@@ -289,3 +289,18 @@
     padding: 8px;
   }
 }
+
+.paper[data-image="true"] {
+  min-height: 0;
+  padding: 0;
+  background: #e5efef;
+  align-self: center;
+  width: 100%;
+}
+.baseMap {
+  width: 100%;
+  height: auto;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}

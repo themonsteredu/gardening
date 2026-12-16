@@ -4,6 +4,7 @@ import { overlappingZones } from "./school-draft";
 export const MAX_LAYOUT_PHOTOS = 10;
 
 export type SchoolLayout = {
+  mapPhoto?: number;
   summary: string;
   northUp: boolean;
   views: { image: string; note: string; groundLine: number }[];
