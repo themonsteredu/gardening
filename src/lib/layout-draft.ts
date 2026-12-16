@@ -10,6 +10,28 @@ type Input = Pick<SchoolDraft, "school" | "satellite" | "location"> & {
   analysis: LayoutAnalysis | null;
 };
 
+// The model sometimes quotes its zero-based input numbers in Korean prose.
+// Use the same one-based numbering as the reviewed thumbnails, even after
+// excluding a photo. Leave unrelated counts ("사진 3장", "사진 1층") alone.
+function displayReferences(note: string, indices: Map<number, number>) {
+  const particles = ["과와", "은는", "이가", "을를"];
+  return note.replace(
+    /사진\s*\d(?!\d|\s*[장층곳개])(?:\s*(?:과|와|,|·|~|-)\s*\d(?!\d|\s*[장층곳개]))*[은는이가을를]?/g,
+    (group) => {
+      const numbers = group.match(/\d/g)!.map((v) => indices.get(Number(v)));
+      if (numbers.some((n) => n === undefined)) return "관련 사진";
+      return group.replace(/(\d)([과와은는이가을를]?)/g, (_, digit, suffix) => {
+        const n = indices.get(Number(digit))! + 1;
+        const pair = suffix && particles.find((p) => p.includes(suffix));
+        return (
+          String(n) +
+          (pair ? pair[[1, 3, 6, 7, 8, 10].includes(n) ? 0 : 1] : suffix)
+        );
+      });
+    },
+  );
+}
+
 // A slot is a class member's assignment. Every distinct site gets one before
 // any large bed is subdivided. A photo can supply evidence to multiple sites.
 function slotsFor(
@@ -63,6 +85,8 @@ export function buildSchoolLayout({
     });
   }
   if (!views.length || (uploadCount > 0 && !uploads.length)) return null;
+  const describe = (value: string) => displayReferences(value, indices);
+  for (const view of views) view.note = describe(view.note).slice(0, 150);
   const rooms = (analysis?.sites ?? []).flatMap((site) => {
     if (!indices.has(site.photos[0])) return [];
     const ids = [
@@ -70,7 +94,7 @@ export function buildSchoolLayout({
         site.photos.flatMap((i) => (indices.has(i) ? [indices.get(i)!] : [])),
       ),
     ];
-    return [{ ...site, photos: ids }];
+    return [{ ...site, photos: ids, note: describe(site.note).slice(0, 160) }];
   });
   // Preserve ambiguous views as editable placeholders. No fabricated landmarks
   // or ground polygons, including when the model is unavailable.
@@ -101,14 +125,7 @@ export function buildSchoolLayout({
     for (let j = 0; j < n; j++) {
       const area = part.zones[j];
       const name = site.name.slice(0, 25) + (n > 1 ? " " + (j + 1) : "");
-      zones.push(
-        area?.outline
-          ? {
-              ...area,
-              name: n > 1 && area.name !== site.name ? area.name : name,
-            }
-          : { ...blank[zones.length], name },
-      );
+      zones.push({ ...(area?.outline ? area : blank[zones.length]), name });
       assignments.push(index);
     }
   });
@@ -120,7 +137,7 @@ export function buildSchoolLayout({
     photoIndex: -1,
     source: uploadCount ? "teacher" : "live",
     analyzed: !!analysis,
-    satelliteNote: satellite ? (analysis?.satelliteNote ?? "") : "",
+    satelliteNote: satellite ? describe(analysis?.satelliteNote ?? "") : "",
     photoNote: "",
     spatial: { inputs: photos.length, excluded, uploads, sources },
     campus: {
@@ -141,7 +158,7 @@ export function buildSchoolLayout({
         landmarks: analysis?.landmarks ?? [],
         northUp: !!(satellite && analysis?.northUp),
         summary:
-          analysis?.summary ||
+          describe(analysis?.summary ?? "").slice(0, 300) ||
           "사진의 위치가 확인되지 않았어요. 배치도에서 장소와 화단을 직접 지정해 주세요.",
       },
     },

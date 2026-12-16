@@ -51,6 +51,12 @@ export function SchoolLayoutReview({
       : undefined;
   const visible = related ?? anchor;
   const local = ids.map((i) => draft.zones[i]);
+  const pinConflict = layout.landmarks.find(
+    (m) =>
+      (m.kind === "field" || m.kind === "building") &&
+      Math.abs(m.x - site.x) < m.w / 2 &&
+      Math.abs(m.y - site.y) < m.h / 2,
+  );
   const overlap = layoutOverlap(layout, draft.zones);
   const done = draft.zones.filter((z) => z.outline).length;
   const freeze = disabled || drawing;
@@ -81,6 +87,16 @@ export function SchoolLayoutReview({
     });
     save(layout, zones, undo);
     say("");
+  }
+  function rename(name: string) {
+    const zones = [...draft.zones];
+    ids.forEach((index, j) => {
+      const suffix = ids.length > 1 ? " " + (j + 1) : "";
+      const current = zones[index];
+      if (current.name === site.name.slice(0, 25) + suffix)
+        zones[index] = { ...current, name: name.slice(0, 25) + suffix };
+    });
+    save(patch(active, { name }), zones);
   }
   function changeAnchor(photo: number) {
     if (photo === anchor) return;
@@ -209,7 +225,10 @@ export function SchoolLayoutReview({
       say("이 화단은 더 나누기 어려워요. 다른 쪽에 화단을 추가해 주세요.");
       return;
     }
-    replace(divided, true);
+    replace(
+      divided.map((z, i) => ({ ...z, name: local[i].name })),
+      true,
+    );
   }
   return (
     <section className={s.review}>
@@ -235,6 +254,12 @@ export function SchoolLayoutReview({
           save(patch(index, { x, y, certainty: "teacher" }), draft.zones, true)
         }
       />
+      {pinConflict && (
+        <p className={s.alert} role="status">
+          {labels.split("").join("·")} 핀이 ‘{pinConflict.name}’ 영역과 겹쳐요.
+          실제 화단 위치를 확인하고 필요하면 핀을 옮겨 주세요.
+        </p>
+      )}
       <div className={s.site}>
         <header>
           <h3>
@@ -257,6 +282,9 @@ export function SchoolLayoutReview({
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={views[id].image} alt="" />
+              <span className={s.shotNumber} aria-hidden="true">
+                {id + 1}
+              </span>
               {k ? "참고 시점 " + k : "화단 편집"}
             </button>
           ))}
@@ -270,10 +298,9 @@ export function SchoolLayoutReview({
               <input
                 maxLength={30}
                 value={site.name}
-                onChange={(e) => save(patch(active, { name: e.target.value }))}
+                onChange={(e) => rename(e.target.value)}
                 onBlur={() => {
-                  if (!site.name.trim())
-                    save(patch(active, { name: "장소 " + (active + 1) }));
+                  if (!site.name.trim()) rename("장소 " + (active + 1));
                 }}
               />
             </label>

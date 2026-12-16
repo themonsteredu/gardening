@@ -1,3 +1,4 @@
+import { reviewGround } from "./layout-ground";
 import { analyzeLayout } from "./layout-vision";
 import { buildSchoolLayout } from "./layout-draft";
 import { MAX_LAYOUT_PHOTOS } from "./school-layout";
@@ -149,7 +150,10 @@ export async function makeSchoolDraft(
         satellite,
         photos: set,
         uploadCount: 0,
-        analysis: spatial,
+        analysis: await reviewGround(
+          spatial,
+          set.map((p) => p.url),
+        ),
       });
       if (draft) return draft;
     }
@@ -292,6 +296,11 @@ export async function surveyWithPhotos(
     satellite,
     photos,
     uploadCount: uploads.length,
-    analysis,
+    analysis: analysis
+      ? await reviewGround(
+          analysis,
+          photos.map((p) => p.url),
+        )
+      : null,
   });
 }

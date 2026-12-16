@@ -111,6 +111,46 @@ it("does not silently remap a polygon when its editing photo is excluded", () =>
   expect(result?.campus.layout?.sites.map((s) => s.name)).toEqual(["뒤뜰"]);
   expect(zonePhoto(result?.campus, 0)).toEqual(photos[3].url);
 });
+it("numbers references like the reviewed thumbnails and labels each class zone by site", () => {
+  const draft = buildSchoolLayout({
+    ...inputs,
+    analysis: {
+      ...analysis,
+      summary: "사진 0과 2는 앞뜰, 사진 3은 뒤뜰입니다. 사진 3장을 확인했어요.",
+      sites: analysis.sites.map((site) => ({
+        ...site,
+        note: "사진 2~3의 화단을 비교해요.",
+        areas: [{ name: "화단", points }],
+      })),
+    },
+  })!;
+  const layout = draft.campus.layout!;
+  expect(layout.summary).toBe(
+    "사진 1과 2는 앞뜰, 사진 3은 뒤뜰입니다. 사진 3장을 확인했어요.",
+  );
+  expect(layout.sites[0].note).toBe("사진 2~3의 화단을 비교해요.");
+  expect(draft.zones.map((z) => z.name)).toEqual([
+    "앞뜰 1",
+    "앞뜰 2",
+    "앞뜰 3",
+    "뒤뜰 1",
+    "뒤뜰 2",
+    "뒤뜰 3",
+  ]);
+});
+it("keeps connected photo pairs readable after converting from zero-based numbers", () => {
+  const result = buildSchoolLayout({
+    ...inputs,
+    analysis: {
+      ...analysis,
+      views: analysis.views.map((v) => ({ ...v, usable: true })),
+      summary: "사진 2와 3은 같은 곳이고 사진 0과 1은 별개예요.",
+    },
+  });
+  expect(result?.campus.layout?.summary).toBe(
+    "사진 3과 4는 같은 곳이고 사진 1과 2는 별개예요.",
+  );
+});
 it("requires teacher confirmation when the grouping model fails; no fake grounds or buildings", () => {
   const result = buildSchoolLayout({ ...inputs, analysis: null })!;
   expect(result.analyzed).toBe(false);

@@ -51,8 +51,18 @@
   border-color: #155843;
 }
 .site .shots button {
+  position: relative;
   padding: 4px 4px 7px;
   font-size: 0.9rem;
+}
+.shotNumber {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: white;
+  background: #163c32ed;
 }
 .shots img,
 .pool img {
