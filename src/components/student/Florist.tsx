@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { OrbitEditor, type OrbitTools } from "./OrbitEditor";
 import { GardenOrbit } from "@/components/GardenOrbit";
 import { TeamGardens } from "@/components/TeamGardens";
@@ -126,7 +127,12 @@ export default function Florist({
       items: saved.items.filter((t) => fits(zones[saved.place], t)),
     };
   });
-  const [explore, visit] = useState(tour || shared ? -1 : d.place);
+  // A teacher can link straight to a direction in the public practice tour.
+  // Class sessions always start with their own team and space selection.
+  const query = useSearchParams();
+  const zone = session === "bongsun-tour" && !shared ? query.get("zone") : null;
+  const preview = zone && zone.length === 1 ? letters.indexOf(zone) : -1;
+  const [explore, visit] = useState(tour || shared ? preview : d.place);
   const photo = tour
     ? sceneUrl(d.place)
     : source || "/assets/schools/bongsun/front-reference.jpg";
@@ -654,7 +660,9 @@ export default function Florist({
         <>
           <div>
             <strong>내 모둠을 골라요</strong>
-            <p>모둠 친구들과 정원의 주제를 정하고, A~F를 한 곳씩 나눠 맡아요.</p>
+            <p>
+              모둠 친구들과 정원의 주제를 정하고, A~F를 한 곳씩 나눠 맡아요.
+            </p>
           </div>
           <div className={s.teams} role="group" aria-label="내 모둠">
             {Array.from({ length: quota }, (_, i) => {
@@ -801,6 +809,11 @@ export default function Florist({
         <section>
           <CampusWalk
             place={explore}
+            initialAngle={
+              preview >= 0 && explore === preview
+                ? Number(query.get("angle"))
+                : 0
+            }
             onPick={(i) => {
               if (!busy) {
                 visit(i);

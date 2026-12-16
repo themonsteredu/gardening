@@ -92,6 +92,7 @@ export function CampusMap({
 }
 export function CampusWalk({
   place,
+  initialAngle = 0,
   onPick,
   members,
   children,
@@ -99,6 +100,7 @@ export function CampusWalk({
   hideHints = false,
 }: {
   place: number;
+  initialAngle?: number;
   onPick: (i: number) => void;
   members?: Seat[];
   children?: ReactNode;
@@ -126,7 +128,12 @@ export function CampusWalk({
     <div ref={container} className={s.walk} data-compact={compact}>
       <div className={s.pictures}>
         {!original ? (
-          <PhotoSphere key={place} place={place} onReturn={() => onPick(-1)} />
+          <PhotoSphere
+            key={place}
+            place={place}
+            initialAngle={initialAngle}
+            onReturn={() => onPick(-1)}
+          />
         ) : (
           <div
             className={s.hero}

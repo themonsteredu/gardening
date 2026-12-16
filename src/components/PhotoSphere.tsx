@@ -15,15 +15,19 @@ import s from "./PhotoSphere.module.css";
 
 export function PhotoSphere({
   place,
+  initialAngle = 0,
   plan,
   onReturn,
 }: {
   place: number;
+  initialAngle?: number;
   plan?: Plan;
   onReturn?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [yaw, turn] = useState(0);
+  const [yaw, turn] = useState(() =>
+    Number.isFinite(initialAngle) ? wrapYaw(initialAngle) : 0,
+  );
   const [images, load] = useState<Panorama>();
   const [failed, fail] = useState(false);
   const [retry, refresh] = useState(0);
@@ -102,8 +106,8 @@ export function PhotoSphere({
         {images && (
           <canvas
             ref={canvas}
-            width={images.front.width}
-            height={images.front.height}
+            width={images.viewWidth}
+            height={images.strip.height}
             aria-label={label}
           />
         )}

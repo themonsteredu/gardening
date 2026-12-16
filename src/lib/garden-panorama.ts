@@ -7,67 +7,29 @@ import {
 } from "./campus-tour";
 import { isGravel, type Plan } from "./florist";
 
-// The front camera keeps the complete selected scene, including its coordinate system.
-// The extension runs clockwise from its right edge back to its left edge.
-export const photoFov = 108;
-const lens = 0.51,
-  edge = Math.atan(lens);
+// Each panorama contains the right and left 420 px of the front photograph,
+// in that order, at 324 px each. The new scenery is drawn BETWEEN those
+// shared landmarks. One continuous strip preserves the aspect of both views.
+export const overlap = 420;
+export const backOverlap = 324;
+const viewPixels = 1672,
+  backPixels = 2172;
+const circumference =
+  viewPixels +
+  Math.round(((backPixels - 2 * backOverlap) * overlap) / backOverlap);
+export const photoFov = (360 * viewPixels) / circumference;
+
 export function wrapYaw(angle: number) {
   return ((angle % 360) + 360) % 360;
 }
-export function rayAngle(u: number) {
-  return ((Math.atan((2 * u - 1) * lens) / edge) * photoFov) / 2;
+
+export function viewport(angle: number, width = viewPixels) {
+  const total = Math.round((width * 360) / photoFov);
+  const start = Math.round((wrapYaw(angle) * total) / 360) % total;
+  const first = Math.min(width, total - start);
+  return { total, start, first, rest: width - first };
 }
-export function frontU(angle: number) {
-  return 0.5 + (0.5 * Math.tan(((angle * 2) / photoFov) * edge)) / lens;
-}
-export function photoSample(angle: number) {
-  const yaw = wrapYaw(angle + 180) - 180;
-  if (Math.abs(yaw) <= photoFov / 2) return { front: true, u: frontU(yaw) };
-  return {
-    front: false,
-    u: (wrapYaw(angle) - photoFov / 2) / (360 - photoFov),
-  };
-}
-// Image registration at the two joins. Each triple is (u, top, height).
-const joins = [
-  [
-    [0.049, 0.295, 0.705],
-    [0.968, 0.117, 0.73],
-  ],
-  [
-    [0.085, 0.048, 0.945],
-    [0.969, 0.286, 0.714],
-  ],
-  [
-    [0.013, 0.2, 0.8],
-    [0.911, 0.16, 0.84],
-  ],
-  [
-    [0.004, 0.16, 0.84],
-    [0.89, 0.459, 0.541],
-  ],
-  [
-    [0.226, 0.418, 0.582],
-    [0.733, 0.532, 0.468],
-  ],
-  [
-    [0.006, 0.2, 0.8],
-    [0.943, 0.012, 0.988],
-  ],
-];
-const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-export function backCrop(place: number, u: number) {
-  const [a, b] = joins[place];
-  const span = place === 4 || place === 3 ? 0.49 : 0.36;
-  const l = smooth(1 - u / span),
-    r = smooth(1 - (1 - u) / span);
-  return {
-    x: a[0] + (b[0] - a[0]) * u,
-    y: a[1] * l + b[1] * r + 0.15 * (1 - l - r),
-    height: a[2] * l + b[2] * r + 0.73 * (1 - l - r),
-  };
-}
+
 async function photo(src: string) {
   const img = new Image();
   img.decoding = "async";
@@ -75,20 +37,93 @@ async function photo(src: string) {
   await img.decode();
   return img;
 }
-async function gardenImage(place: number, plan?: Plan) {
+function surface(width: number, height: number) {
+  const el = document.createElement("canvas");
+  el.width = width;
+  el.height = height;
+  return el;
+}
+
+export function backUrl(place: number) {
+  return "/assets/schools/bongsun/tour/pano-" + "abcdef"[place] + ".webp?v=2";
+}
+
+// Measured horizontal lines in the gym view (source row, registered row).
+// The doorway, wall base and soil edge are lower in the extension, while the
+// top windows and front curb match. Stop correcting before the opposite wall.
+const gym = [
+  [0, 0],
+  [88, 88],
+  [415, 343],
+  [453, 381],
+  [506, 445],
+  [677, 679],
+  [724, 724],
+];
+function registerGym(back: HTMLImageElement) {
+  const aligned = surface(back.naturalWidth, back.naturalHeight);
+  const c = aligned.getContext("2d")!;
+  const step = 4;
+  for (let x = 0; x < aligned.width; x += step) {
+    const t = Math.min(1, Math.max(0, (x - 305) / 1120));
+    let y = 0;
+    for (let i = 1; i < gym.length; i++) {
+      const prev = gym[i - 1][0],
+        [src, dst] = gym[i];
+      const next = Math.round(src + (dst - src) * t);
+      c.drawImage(back, x, prev, step, src - prev, x, y, step, next - y);
+      y = next;
+    }
+  }
+  return aligned;
+}
+
+function buildStrip(
+  place: number,
+  front: HTMLImageElement,
+  back: HTMLImageElement,
+) {
+  const w = front.naturalWidth,
+    h = front.naturalHeight;
+  const { total } = viewport(0, w);
+  const strip = surface(total, h),
+    c = strip.getContext("2d")!;
+  const side = place === 1 ? registerGym(back) : back;
+  const span = Math.round((w * overlap) / viewPixels);
+  const length = total - w + 2 * span;
+  // Both ends of the strip sample the same image where the viewport wraps.
+  c.drawImage(side, w - span, 0, length, h);
+  c.drawImage(side, w - span - total, 0, length, h);
+  const layer = surface(w, h),
+    f = layer.getContext("2d")!;
+  f.drawImage(front, 0, 0);
+  // Use only the common area of each photo, well inside the outer cut edges.
+  const alpha = f.createLinearGradient(0, 0, w, 0);
+  alpha.addColorStop(0.064, "transparent");
+  alpha.addColorStop(0.122, "black");
+  alpha.addColorStop(0.872, "black");
+  alpha.addColorStop(0.927, "transparent");
+  f.globalCompositeOperation = "destination-in";
+  f.fillStyle = alpha;
+  f.fillRect(0, 0, w, h);
+  c.drawImage(layer, 0, 0);
+  return { strip, viewWidth: w };
+}
+
+export async function loadPanorama(place: number, plan?: Plan) {
   const items = plan && plan.place === place ? expandPlan(plan).items : [];
   const images = new Map<number, HTMLImageElement>();
-  const [front] = await Promise.all([
+  const [front, back] = await Promise.all([
     photo(sceneUrl(place)),
+    photo(backUrl(place)),
     ...Array.from(new Set(items.map((p) => p.kind)), async (k) => {
       images.set(k, await photo(groundAsset(k)));
     }),
   ]);
-  const layer = document.createElement("canvas");
-  const w = (layer.width = front.naturalWidth),
-    h = (layer.height = front.naturalHeight);
-  const c = layer.getContext("2d")!;
-  c.drawImage(front, 0, 0);
+  const panorama = buildStrip(place, front, back);
+  const { strip, viewWidth: w } = panorama,
+    h = strip.height;
+  const c = strip.getContext("2d")!;
   items.sort(
     (a, b) => Number(isGravel(b.kind)) - Number(isGravel(a.kind)) || a.y - b.y,
   );
@@ -98,117 +133,44 @@ async function gardenImage(place: number, plan?: Plan) {
       scale = size / Math.max(img.naturalWidth, img.naturalHeight);
     const iw = img.naturalWidth * scale,
       ih = img.naturalHeight * scale;
-    c.save();
-    c.translate(p.x * w, p.y * h);
-    if (!isGravel(p.kind)) {
+    // Plant after registration. A canopy can extend beyond either photo edge.
+    const x = p.x * w;
+    for (const anchor of x < size * 1.5 ? [x, x + strip.width] : [x]) {
       c.save();
-      c.scale(size * 0.48, size * 0.085);
-      const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-      shade.addColorStop(0, "rgba(20,24,8,.53)");
-      shade.addColorStop(1, "rgba(20,24,8,0)");
-      c.fillStyle = shade;
-      c.fillRect(-1, -1, 2, 2);
+      c.translate(anchor, p.y * h);
+      if (!isGravel(p.kind)) {
+        c.save();
+        c.scale(size * 0.48, size * 0.085);
+        const shade = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+        shade.addColorStop(0, "rgba(20,24,8,.53)");
+        shade.addColorStop(1, "rgba(20,24,8,0)");
+        c.fillStyle = shade;
+        c.fillRect(-1, -1, 2, 2);
+        c.restore();
+      }
+      c.rotate(((p.rotation ?? 0) * Math.PI) / 180);
+      c.drawImage(
+        img,
+        -iw / 2,
+        (size - ih) / 2 - size * groundAnchor(p.kind),
+        iw,
+        ih,
+      );
       c.restore();
     }
-    c.rotate(((p.rotation ?? 0) * Math.PI) / 180);
-    c.drawImage(
-      img,
-      -iw / 2,
-      (size - ih) / 2 - size * groundAnchor(p.kind),
-      iw,
-      ih,
-    );
-    c.restore();
   }
-  return layer;
+  return panorama;
 }
-export function backUrl(place: number) {
-  return "/assets/schools/bongsun/tour/pano-" + "abcdef"[place] + ".webp";
-}
-export async function loadPanorama(place: number, plan?: Plan) {
-  const [front, back] = await Promise.all([
-    gardenImage(place, plan),
-    photo(backUrl(place)),
-  ]);
-  // Calibrate the height of the AI extension once, so dragging needs no pixel readback.
-  const outside = document.createElement("canvas");
-  outside.width = back.naturalWidth;
-  outside.height = back.naturalHeight;
-  const c = outside.getContext("2d")!;
-  for (let col = 0; col < outside.width; col++) {
-    const u = (col + 0.5) / outside.width;
-    const crop = backCrop(place, u);
-    c.drawImage(
-      back,
-      crop.x * back.width - 0.5,
-      crop.y * back.height,
-      1,
-      crop.height * back.height,
-      col,
-      0,
-      1,
-      outside.height,
-    );
-  }
-  // Feather the edge pixels into the estimated view. Only the extension is
-  // touched, keeping the garden coordinates and the entire original view intact.
-  const band = Math.round(outside.width * 0.014);
-  for (let i = 0; i < band; i++) {
-    c.globalAlpha = 1 - smooth(i / band);
-    const offset = Math.floor((i / band) * 0.006 * front.width);
-    for (const left of [false, true]) {
-      c.drawImage(
-        front, left ? front.width - 1 - offset : offset, 0, 1, front.height,
-        left ? i : outside.width - 1 - i, 0, 1, outside.height,
-      );
-    }
-  }
-  c.globalAlpha = 1;
-  return { front, outside };
-}
+
 export type Panorama = Awaited<ReturnType<typeof loadPanorama>>;
 export function paintPanorama(
   canvas: HTMLCanvasElement,
-  images: Panorama,
+  { strip, viewWidth }: Panorama,
   angle: number,
 ) {
-  const { front, outside } = images;
   const c = canvas.getContext("2d", { alpha: false })!;
-  const w = canvas.width,
-    h = canvas.height;
-  if (!wrapYaw(angle)) {
-    c.drawImage(front, 0, 0, w, h);
-    return;
-  }
-  // Subdivide the cylindrical projection into narrow spans, splitting at either
-  // image boundary. The seam at +/-180 is inside one continuous photograph.
-  for (let x = 0; x < w; ) {
-    let right = Math.min(x + 10, w);
-    const start = photoSample(angle + rayAngle(x / w));
-    const end = photoSample(angle + rayAngle(right / w));
-    let u = start.u,
-      v = end.u,
-      primary = start.front;
-    if (primary !== end.front) {
-      right = x + 1;
-      const mid = photoSample(angle + rayAngle((x + 0.5) / w));
-      primary = mid.front;
-      const half = primary ? 0.5 / w : (0.5 * photoFov) / (360 - photoFov) / w;
-      u = Math.max(0, mid.u - half);
-      v = Math.min(1, mid.u + half);
-    }
-    const source = primary ? front : outside;
-    c.drawImage(
-      source,
-      source.width * u,
-      0,
-      source.width * (v - u),
-      source.height,
-      x,
-      0,
-      right - x,
-      h,
-    );
-    x = right;
-  }
+  const { start, first, rest } = viewport(angle, viewWidth);
+  const h = strip.height;
+  c.drawImage(strip, start, 0, first, h, 0, 0, first, h);
+  if (rest) c.drawImage(strip, 0, 0, rest, h, first, 0, rest, h);
 }
