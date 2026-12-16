@@ -176,6 +176,25 @@ button.launch:hover {
 .bed[data-passive="true"] * {
   pointer-events: none !important;
 }
+.material {
+  position: absolute;
+  aspect-ratio: 1;
+  background: center/contain no-repeat;
+  pointer-events: auto;
+  z-index: 1;
+  cursor: grab;
+  filter: drop-shadow(1px 2px 1.5px #20180f35);
+}
+.material[data-gravel="true"] {
+  pointer-events: none;
+  z-index: 0;
+  filter: none;
+}
+.material[data-selected="true"] {
+  outline: 2px solid white;
+  box-shadow: 0 0 0 4px #05775b;
+  border-radius: 8px;
+}
 .guide {
   position: absolute;
   width: 100%;

@@ -6,6 +6,7 @@ import { reviewedSites } from "@/lib/reviewed-sites";
 import { SchoolMap } from "@/components/SchoolMap";
 import { ZoneSetup, letters } from "@/components/GardenZones";
 import { SurveyOrbit } from "@/components/student/SurveyOrbit";
+import { PhotoSphere } from "@/components/PhotoSphere";
 import {
   layoutOverlap,
   siteZones,
@@ -49,7 +50,9 @@ function SceneAlbum({ draft, active, select, disabled }: AlbumProps) {
     siteZones(layout, i)
       .map((z) => letters[z])
       .join("·");
-  const [mode, setMode] = useState<"scene" | "original" | "orbit">("scene");
+  const [mode, setMode] = useState<"scene" | "original" | "orbit">(
+    isGardenScene(views[anchor].image) ? "orbit" : "scene",
+  );
   const [original, pick] = useState(0);
   const refs = current.photos.filter(
     (id) => id !== layout.mapPhoto && !isGardenScene(views[id].image),
@@ -62,7 +65,8 @@ function SceneAlbum({ draft, active, select, disabled }: AlbumProps) {
     ? (refs[original] ?? refs[0])
     : (linkedScene ?? anchor);
   const ai = isGardenScene(views[picture].image);
-  const orbit = mode === "orbit" && canRotate;
+  const orbit = mode === "orbit" && canRotate && zones.length > 0;
+  const panorama = orbit && ai;
   function visit(i: number) {
     pick(0);
     select((i + sites.length) % sites.length);
@@ -104,7 +108,13 @@ function SceneAlbum({ draft, active, select, disabled }: AlbumProps) {
           </button>
         </div>
       </header>
-      {orbit ? (
+      {panorama ? (
+        <PhotoSphere
+          key={picture + "-" + active}
+          place={zones[0]}
+          scene={{ image: views[picture].image, zone: draft.zones[zones[0]] }}
+        />
+      ) : orbit ? (
         <SurveyOrbit
           key={active + "-" + anchor}
           teacher
@@ -203,7 +213,9 @@ function SceneAlbum({ draft, active, select, disabled }: AlbumProps) {
         ))}
       </div>
       <p className={s.legend}>
-        {orbit
+        {panorama
+          ? "학교 사진을 참고해 AI가 그린 360° 예상 풍경이에요. 실제 모습과 다를 수 있어요."
+          : orbit
           ? "사진을 바탕으로 만든 입체 모형이에요. 좌우로 돌리고 위아래로 기울여 보세요."
           : ai
             ? "학교 사진을 참고해 AI가 넓은 화단을 그렸어요. 실제 모습과 차이가 있을 수 있어요."
@@ -709,7 +721,7 @@ export function SchoolLayoutReview({
                   </button>
                 </div>
               )}
-              {mode === "orbit" ? (
+              {mode === "orbit" && !generated ? (
                 <SurveyOrbit
                   key={active + "-" + anchor}
                   teacher

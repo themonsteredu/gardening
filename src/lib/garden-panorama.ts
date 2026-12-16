@@ -1,4 +1,5 @@
 import { sceneUrl } from "./campus-tour";
+import { isGardenScene } from "./scene-packs";
 
 // Each panorama contains the right and left 420 px of the front photograph,
 // in that order, at 324 px each. The new scenery is drawn BETWEEN those
@@ -163,16 +164,15 @@ export function toPhoto(camera: PhotoCamera, p: P) {
   return { x: (p.x - rect.x) / rect.scale, y: (p.y - rect.y) / rect.scale };
 }
 
-function extendScene(band: HTMLCanvasElement, image: HTMLImageElement) {
-  const full = surface(band.width, fullHeight);
+// x0 is the position of the front photo's left edge on the reference.
+function surround(width: number, image: HTMLImageElement, x0: number) {
+  const full = surface(width, fullHeight);
   const c = full.getContext("2d")!;
-  const x0 = 1212;
   const sx = image.naturalWidth / 4096;
-  // The wrap point is in the middle of the rear view. Blend only the shared
-  // sky/paving margins; do not disturb the registered school or garden.
+  // Blend only the shared margins before adding the high resolution front.
   c.drawImage(image, -x0, 0, 4096, fullHeight);
-  const overlap = 4096 - band.width;
-  const left = band.width - x0;
+  const overlap = 4096 - width;
+  const left = width - x0;
   for (let x = 0; x < overlap; x += 4) {
     const t = (x + 2) / overlap;
     c.globalAlpha = t * t * (3 - 2 * t);
@@ -200,6 +200,12 @@ function extendScene(band: HTMLCanvasElement, image: HTMLImageElement) {
     x0 - overlap,
     fullHeight,
   );
+  return full;
+}
+
+function extendScene(band: HTMLCanvasElement, image: HTMLImageElement) {
+  const full = surround(band.width, image, 1212);
+  const c = full.getContext("2d")!;
   const b = band.getContext("2d")!;
   const mask = b.createLinearGradient(0, 0, 0, band.height);
   mask.addColorStop(0, "transparent");
@@ -213,7 +219,45 @@ function extendScene(band: HTMLCanvasElement, image: HTMLImageElement) {
   return full;
 }
 
-export async function loadPanorama(place: number) {
+// Follow the site's photo even if a teacher reassigns its zone letter.
+export function gardenPanoramaUrl(image: string) {
+  if (!isGardenScene(image)) throw new Error("360° 배경이 없는 사진입니다.");
+  return image.replace(/([a-f])\.webp$/, "view-$1.webp");
+}
+
+function preparedScene(front: HTMLImageElement, reverse: HTMLImageElement) {
+  // The reference is centered on the back view. Both ends contain the
+  // same 448 px at the middle of the bed. Keep the original placement grid.
+  const full = surround(circumference, reverse, 3036);
+  const detail = surface(viewPixels, viewHeight);
+  const f = detail.getContext("2d")!;
+  f.drawImage(front, 0, 0, viewPixels, viewHeight);
+  f.globalCompositeOperation = "destination-in";
+  for (const [x, y] of [[viewPixels, 0], [0, viewHeight]]) {
+    const edge = f.createLinearGradient(0, 0, x, y);
+    const margin = 38 / (x || y);
+    edge.addColorStop(0, "transparent");
+    edge.addColorStop(margin, "black");
+    edge.addColorStop(1 - margin, "black");
+    edge.addColorStop(1, "transparent");
+    f.fillStyle = edge;
+    f.fillRect(0, 0, viewPixels, viewHeight);
+  }
+  full.getContext("2d")!.drawImage(detail, 0, above);
+  return full;
+}
+
+export async function loadPanorama(place: number, image?: string) {
+  if (image !== undefined) {
+    const reverse = gardenPanoramaUrl(image);
+    const [front, back] = await Promise.all([photo(image), photo(reverse)]);
+    return {
+      strip: preparedScene(front, back),
+      viewWidth: viewPixels,
+      viewHeight,
+      extended: true,
+    };
+  }
   const [front, back, upper] = await Promise.all([
     photo(sceneUrl(place)),
     photo(backUrl(place)),

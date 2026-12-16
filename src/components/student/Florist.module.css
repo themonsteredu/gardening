@@ -1063,31 +1063,33 @@
   background: #fffffff5;
   border-color: transparent;
 }
-.scenePicture .sceneArrow {
+.sceneNav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #577167;
+}
+.sceneNav .sceneArrow {
   display: grid;
   place-items: center;
-  position: absolute;
-  border: 1px solid #ffffff42;
+  min-height: 42px;
+  width: 42px;
   border-radius: 50%;
-  width: clamp(44px, 4vw, 60px);
-  aspect-ratio: 1;
-  min-height: 0;
-  color: white;
-  background: #102e28aa;
-  top: 50%;
-  left: clamp(6px, 1.3vw, 20px);
   padding: 0;
-  transform: translateY(-50%);
-  transition: background-color 0.18s;
+  color: #12392e;
+  background: #eff6f1;
 }
-.scenePicture .sceneArrow[data-right="true"] {
-  left: auto;
-  right: clamp(6px, 1.3vw, 20px);
+.sceneNav .sceneArrow[data-right="false"] {
+  order: -1;
 }
-.scenePicture .sceneArrow:hover {
-  background: #12392ee6;
-  border-color: #fffd;
+.sceneNav .sceneArrow:hover {
+  color: white;
+  background: #12392e;
 }
+.sceneNav button:focus-visible,
 .scenePicture button:focus-visible {
   outline: 3px solid #ffe296;
   outline-offset: 2px;
@@ -1115,11 +1117,6 @@
 .sceneCaption strong {
   font-size: clamp(18px, 1.75vw, 25px);
   letter-spacing: -0.035em;
-}
-.sceneCaption > span {
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  color: #577167;
 }
 .sceneStrip {
   display: grid;

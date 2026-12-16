@@ -15,23 +15,30 @@ import {
   sceneUrl,
   expandPlan,
   groundPath,
-  groundSize,
   moveOnGround,
   onGround,
 } from "@/lib/campus-tour";
 import {
+  asset,
   defaultSize,
+  fits,
   isGravel,
   removeItem,
   type Plan,
   type Point,
+  type Zone,
 } from "@/lib/florist";
+import { surveyDrop, surveyMove } from "@/lib/survey-orbit";
+import {
+  bedAspect,
+  bedFrame,
+  bedPoint,
+  brushDistance,
+} from "@/lib/panorama-placement";
 import {
   fitCamera,
   home,
   aimCamera,
-  frontRect,
-  toPhoto,
   loadPanorama,
   paintPanorama,
   type PhotoCamera,
@@ -67,9 +74,12 @@ type Action = {
   item: number;
   noTap: boolean;
   trail?: Plan["items"];
+  movedItems?: Plan["items"];
 };
+type Scene = { image: string; zone: Zone };
 type Props = {
   place: number;
+  scene?: Scene;
   initialAngle?: number;
   plan?: Plan;
   onReturn?: () => void;
@@ -91,6 +101,7 @@ function initialView(angle: number) {
 }
 export function PhotoSphere({
   place,
+  scene,
   initialAngle = 0,
   plan,
   onReturn,
@@ -110,9 +121,11 @@ export function PhotoSphere({
   const fingers = useRef(new Map<number, Point>());
   const gesture = useRef<Action | null>(null);
   const extended = images?.extended ?? true;
+  const source = scene?.image;
+  const zone = scene?.zone;
   useEffect(() => {
     let closed = false;
-    loadPanorama(place)
+    loadPanorama(place, source)
       .then((value) => {
         if (!closed) {
           load(value);
@@ -131,12 +144,12 @@ export function PhotoSphere({
     return () => {
       closed = true;
     };
-  }, [place, retry, cameraRef]);
+  }, [place, source, retry, cameraRef]);
   useLayoutEffect(() => {
     if (images && canvas.current) paintPanorama(canvas.current, images, camera);
     if (images && cameraRef) cameraRef.current = { camera, place };
   }, [images, camera, cameraRef, place]);
-  const view = frontRect(camera);
+  const view = bedFrame(camera, zone);
   const pct = (n: number) => n * 100 + "%";
   const active = edit && !edit.rotateOnly && !edit.busy;
   const painting = !!(edit && active && isGravel(edit.kind));
@@ -151,16 +164,20 @@ export function PhotoSphere({
   function add(k: number, p: Point) {
     if (!edit || edit.busy) return;
     const items = edit.plan.items;
-    if (!onGround(place, p)) {
-      setGuide(true);
-      edit.onError(
-        "내 화단의 흙이나 보도를 눌러 주세요. 화단이 안 보이면 ‘처음 방향’을 눌러요.",
-      );
-      return;
-    }
-    if (isGravel(k) && edit.erase && edit.kind === k) {
+    const erasing = isGravel(k) && edit.erase && edit.kind === k;
+    const candidate = {
+      ...p,
+      kind: k,
+      size: isGravel(k) ? edit.width : defaultSize(k),
+    };
+    const added = zone
+      ? surveyDrop(zone, candidate, !isGravel(k))
+      : onGround(place, p)
+        ? candidate
+        : undefined;
+    if (erasing && (zone || added)) {
       const id = items.findLastIndex(
-        (t) => isGravel(t.kind) && dist(t, p) <= groundSize(t) * 0.62,
+        (t) => isGravel(t.kind) && brushDistance(t, p, zone) <= 0.62,
       );
       if (id < 0) {
         edit.onError("지울 자갈길을 눌러 주세요.");
@@ -170,11 +187,15 @@ export function PhotoSphere({
       edit.onErased();
       return;
     }
-    const added = {
-      ...p,
-      kind: k,
-      size: isGravel(k) ? edit.width : defaultSize(k),
-    };
+    if (!added) {
+      setGuide(true);
+      edit.onError(
+        zone
+          ? "점선 안쪽의 흙을 눌러 주세요. 화단이 안 보이면 ‘처음 방향’을 눌러요."
+          : "내 화단의 흙이나 보도를 눌러 주세요. 화단이 안 보이면 ‘처음 방향’을 눌러요.",
+      );
+      return;
+    }
     edit.onEdit(
       { ...edit.plan, items: [...items, added] },
       isGravel(k) ? -1 : items.length,
@@ -185,7 +206,7 @@ export function PhotoSphere({
       if (!stage.current || !images || edit?.busy) return;
       const p = norm(event, stage.current.getBoundingClientRect());
       if (p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1)
-        add(k, toPhoto(camera, p));
+        add(k, bedPoint(view, p));
     },
   }));
   function begin(e: PointerEvent<HTMLDivElement>) {
@@ -227,8 +248,13 @@ export function PhotoSphere({
       noTap: false,
     };
     gesture.current = g;
-    const p = toPhoto(camera, pt);
-    if (painting && edit && !edit.erase && onGround(place, p)) {
+    const p = bedPoint(view, pt);
+    if (
+      painting &&
+      edit &&
+      !edit.erase &&
+      (zone ? fits(zone, { ...p, size: edit.width }) : onGround(place, p))
+    ) {
       const stroke =
         edit.plan.items.reduce((n, t) => Math.max(n, t.stroke ?? 0), 0) + 1;
       g.trail = [{ ...p, kind: edit.kind, size: edit.width, stroke }];
@@ -260,18 +286,22 @@ export function PhotoSphere({
     )
       return;
     g.moved = true;
+    const frame = bedFrame(g.camera, zone);
     if (active && edit && g.trail) {
       const prev = g.trail[g.trail.length - 1],
-        pos = toPhoto(g.camera, pt);
-      if (!onGround(place, pos)) return;
-      const steps = Math.floor(dist(prev, pos) / (groundSize(prev) * 0.21));
+        pos = bedPoint(frame, pt);
+      if (
+        zone ? !fits(zone, { ...pos, size: prev.size }) : !onGround(place, pos)
+      )
+        return;
+      const steps = Math.floor(brushDistance(prev, pos, zone) / 0.21);
       for (let i = 1; i <= steps; i++) {
         const t = {
           ...prev,
           x: prev.x + ((pos.x - prev.x) * i) / steps,
           y: prev.y + ((pos.y - prev.y) * i) / steps,
         };
-        if (onGround(place, t)) g.trail.push(t);
+        if (zone ? fits(zone, t) : onGround(place, t)) g.trail.push(t);
       }
       preview([...edit.plan.items, ...g.trail]);
       return;
@@ -279,13 +309,17 @@ export function PhotoSphere({
     if (active && edit && g.item >= 0 && !g.noTap) {
       const item = edit.plan.items[g.item];
       if (!item) return;
-      const pos = moveOnGround(place, {
-        x: item.x + (pt.x - g.start.x) / g.camera.zoom,
-        y: item.y + (pt.y - g.start.y) / g.camera.zoom,
-      });
-      preview(
-        edit.plan.items.map((v, i) => (i === g.item ? { ...item, ...pos } : v)),
+      const target = {
+        x: item.x + (pt.x - g.start.x) / frame.w,
+        y: item.y + (pt.y - g.start.y) / frame.h,
+      };
+      const pos = zone
+        ? surveyMove(zone, item, target)
+        : moveOnGround(place, target);
+      g.movedItems = edit.plan.items.map((v, i) =>
+        i === g.item ? { ...item, ...pos } : v,
       );
+      preview(g.movedItems);
       return;
     }
     setCamera(aimCamera(g.camera, g.start, pt, 1, extended));
@@ -312,21 +346,25 @@ export function PhotoSphere({
         -1,
       );
     else if (g.item >= 0) {
-      if (g.moved && draft) edit.onEdit({ ...edit.plan, items: draft }, g.item);
+      if (g.movedItems)
+        edit.onEdit({ ...edit.plan, items: g.movedItems }, g.item);
       else edit.onSelect(g.item);
-    } else if (!g.moved) add(edit.kind, toPhoto(g.camera, g.start));
+    } else if (!g.moved)
+      add(edit.kind, bedPoint(bedFrame(g.camera, zone), g.start));
   }
   const angle = Math.round(camera.yaw);
-  const label = tourNames[place] + " 360° 예상 풍경";
+  const label = (zone?.name ?? tourNames[place]) + " 360° 예상 풍경";
   const items =
-    draft ?? edit?.plan.items ?? (plan ? expandPlan(plan).items : []);
+    draft ??
+    edit?.plan.items ??
+    (plan ? (zone ? plan.items : expandPlan(plan).items) : []);
   const chosen = edit && items[edit.active];
   const noBed =
     !!edit &&
     (view.x >= 0.94 ||
-      view.x + view.scale <= 0.06 ||
-      view.y + 0.66 * view.scale >= 1.02 ||
-      view.y + view.scale < 0.12);
+      view.x + view.w <= 0.06 ||
+      view.y + (zone ? 0 : 0.66) * view.h >= 1.02 ||
+      view.y + view.h < 0.12);
   const hint = !images
     ? "주변 풍경을 불러오는 중이에요…"
     : !extended
@@ -393,7 +431,7 @@ export function PhotoSphere({
       >
         {!images ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={sceneUrl(place)} alt={label} draggable={false} />
+          <img src={source ?? sceneUrl(place)} alt={label} draggable={false} />
         ) : (
           <canvas
             ref={canvas}
@@ -409,8 +447,8 @@ export function PhotoSphere({
             style={{
               left: pct(view.x),
               top: pct(view.y),
-              width: pct(view.scale),
-              height: pct(view.scale),
+              width: pct(view.w),
+              height: pct(view.h),
             }}
           >
             {guide && (
@@ -421,7 +459,15 @@ export function PhotoSphere({
                 aria-hidden="true"
               >
                 <path
-                  d={groundPath(place) + " L600 338 L0 338 Z"}
+                  d={
+                    zone
+                      ? "M" +
+                        zone.outline
+                          ?.map((p) => [p.x * 600, p.y * 338].join(" "))
+                          .join(" L") +
+                        " Z"
+                      : groundPath(place) + " L600 338 L0 338 Z"
+                  }
                   fill="#7dc8911f"
                   stroke="#fff"
                   strokeWidth="2"
@@ -430,13 +476,21 @@ export function PhotoSphere({
                 />
               </svg>
             )}
-            <PlantedItems grounded items={items} active={edit?.active ?? -1} />
+            {zone ? (
+              <BedItems items={items} zone={zone} active={edit?.active ?? -1} />
+            ) : (
+              <PlantedItems
+                grounded
+                items={items}
+                active={edit?.active ?? -1}
+              />
+            )}
           </div>
         )}
         {images && edit && active && !painting && !draft && chosen && (
           <PlantSizeControls
-            x={view.x + chosen.x * view.scale}
-            y={view.y + chosen.y * view.scale}
+            x={view.x + chosen.x * view.w}
+            y={view.y + chosen.y * view.h}
             item={chosen}
             onSize={edit.onSize}
           />
@@ -444,7 +498,7 @@ export function PhotoSphere({
         <div className={s.tag}>360°　AI 예상 공간</div>
         {onReturn && (
           <button type="button" className={s.back} onClick={onReturn}>
-            실제 전경 보기
+            {scene ? "학교 사진 보기" : "실제 전경 보기"}
           </button>
         )}
         {edit && (
@@ -561,6 +615,38 @@ export function PhotoSphere({
     </div>
   );
 }
+// Same centered sprites, layer order and relative dimensions as the still
+// photo and AI mask. The square hit target ignores unused space on either side.
+export function BedItems({
+  items,
+  zone,
+  active,
+}: {
+  items: Plan["items"];
+  zone: Zone;
+  active: number;
+}) {
+  const wide = bedAspect(zone) >= 1;
+  return items.map((item, index) => (
+    <span
+      key={index}
+      className={s.material}
+      data-idx={index}
+      data-selected={active === index}
+      data-gravel={isGravel(item.kind)}
+      style={{
+        left: item.x * 100 + "%",
+        top: item.y * 100 + "%",
+        width: wide ? "auto" : item.size * 100 + "%",
+        height: wide ? item.size * 100 + "%" : "auto",
+        backgroundImage: "url(" + asset(item.kind) + ")",
+        transform:
+          "translate(-50%, -50%) rotate(" + (item.rotation ?? 0) + "deg)",
+      }}
+    />
+  ));
+}
+
 function Chevron({ angle }: { angle: number }) {
   return (
     <svg
@@ -579,7 +665,8 @@ function Chevron({ angle }: { angle: number }) {
     </svg>
   );
 }
-function Review({ plan, close }: { plan: Plan; close: () => void }) {
+type ReviewProps = { plan: Plan; scene?: Scene };
+function Review({ plan, scene, close }: ReviewProps & { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -597,17 +684,17 @@ function Review({ plan, close }: { plan: Plan; close: () => void }) {
     >
       <div className={s.head}>
         <strong>
-          {"ABCDEF"[plan.place]}　{tourNames[plan.place]}
+          {"ABCDEF"[plan.place]}　{scene?.zone.name ?? tourNames[plan.place]}
         </strong>
         <button type="button" onClick={close}>
           사진 닫기
         </button>
       </div>
-      <PhotoSphere place={plan.place} plan={plan} />
+      <PhotoSphere place={plan.place} plan={plan} scene={scene} />
     </dialog>
   );
 }
-export function PhotoReview({ plan }: { plan: Plan }) {
+export function PhotoReview({ plan, scene }: ReviewProps) {
   const [opened, open] = useState(false);
   return (
     <>
@@ -616,7 +703,7 @@ export function PhotoReview({ plan }: { plan: Plan }) {
       </button>
       {opened &&
         createPortal(
-          <Review plan={plan} close={() => open(false)} />,
+          <Review plan={plan} scene={scene} close={() => open(false)} />,
           document.body,
         )}
     </>

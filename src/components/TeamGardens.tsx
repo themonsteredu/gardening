@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import type { SchoolLayout } from "@/lib/school-layout";
+import { isGardenScene } from "@/lib/scene-packs";
 import { SchoolMap } from "@/components/SchoolMap";
 import {
   isGroundPlan,
@@ -12,7 +13,7 @@ import {
 } from "@/lib/campus-tour";
 import { moods, palette, quota, type Plan, type Seat } from "@/lib/florist";
 import { PlantedItems } from "./CampusWalk";
-import { PhotoReview } from "./PhotoSphere";
+import { PhotoReview, PhotoSphere } from "./PhotoSphere";
 import { GardenOrbit } from "./GardenOrbit";
 import s from "./TeamGardens.module.css";
 
@@ -96,6 +97,7 @@ export function TeamGardens({
   const [other, compare] = useState<number>();
   const [picked, pick] = useState<number>();
   const overview = useRef<HTMLDialogElement>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const custom = Boolean(layout || (names && photo));
   const locations = tourNames.map((name, i) =>
     custom ? names?.[i] || letters[i] : name,
@@ -139,6 +141,7 @@ export function TeamGardens({
   const overviewPlans = layout
     ? plans.filter(({ plan }) => layout.assignments[plan.place] === shown)
     : plans;
+  const overviewPlan = overviewPlans[0]?.plan;
   const others = groups.filter((g) => g !== first);
   const second =
     other !== undefined && other !== first
@@ -185,6 +188,7 @@ export function TeamGardens({
             aria-haspopup="dialog"
             onClick={() => {
               visit(undefined);
+              setOverviewOpen(true);
               overview.current?.showModal();
             }}
           >
@@ -271,7 +275,9 @@ export function TeamGardens({
                       groupName(g) +
                       " " +
                       locations[active] +
-                      (custom ? " 학교 사진" : " AI 예상 공간")
+                      (custom && !isGardenScene(customPhoto)
+                        ? " 학교 사진"
+                        : " AI 예상 공간")
                     }
                     src={custom ? customPhoto : sceneUrl(active)}
                     draggable={false}
@@ -290,7 +296,17 @@ export function TeamGardens({
                     <span>{moods[member.plan.mood]}</span>
                   )}
                 </div>
-                {!custom && member?.plan && <PhotoReview plan={member.plan} />}
+                {member?.plan && (!custom ? (
+                  <PhotoReview plan={member.plan} />
+                ) : customPhoto && isGardenScene(customPhoto) ? (
+                  <PhotoReview
+                    plan={member.plan}
+                    scene={{
+                      image: customPhoto,
+                      zone: { ...member.plan, name: locations[active] },
+                    }}
+                  />
+                ) : null)}
               </figcaption>
             </figure>
           );
@@ -304,6 +320,7 @@ export function TeamGardens({
       {custom && (
         <dialog
           ref={overview}
+          onClose={() => setOverviewOpen(false)}
           className={s.overview}
           data-layout={!!layout}
           aria-label={groupName(first) + " 학교 전체 보기"}
@@ -323,20 +340,36 @@ export function TeamGardens({
             )}
             <div>
               {overviewSite && <strong>{overviewSite.name}</strong>}
-              <div className={s.photo}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={overviewPhoto}
-                  alt={
-                    overviewSite
-                      ? overviewSite.name + " 모둠 정원"
-                      : "모둠의 정원을 합친 학교 전경"
-                  }
+              {overviewOpen && overviewPhoto && isGardenScene(overviewPhoto) &&
+              overviewPlans.length <= 1 ? (
+                <PhotoSphere
+                  key={overviewPhoto}
+                  place={overviewPlan?.place ?? layout?.assignments.indexOf(shown) ?? active}
+                  plan={overviewPlan}
+                  scene={{
+                    image: overviewPhoto,
+                    zone: {
+                      ...(overviewPlan ?? { x: 0, y: 0, w: 1, h: 1 }),
+                      name: overviewSite?.name ?? locations[active],
+                    },
+                  }}
                 />
-                {overviewPlans.map(({ plan }) => (
-                  <Layer key={plan.place} custom plan={plan} />
-                ))}
-              </div>
+              ) : (
+                <div className={s.photo}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={overviewPhoto}
+                    alt={
+                      overviewSite
+                        ? overviewSite.name + " 모둠 정원"
+                        : "모둠의 정원을 합친 학교 전경"
+                    }
+                  />
+                  {overviewPlans.map(({ plan }) => (
+                    <Layer key={plan.place} custom plan={plan} />
+                  ))}
+                </div>
+              )}
               {layout && (
                 <div className={s.siteRoster}>
                   {layout.assignments.map(

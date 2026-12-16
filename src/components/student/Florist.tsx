@@ -9,6 +9,7 @@ import { OrbitEditor, type OrbitTools } from "./OrbitEditor";
 import { GardenOrbit } from "@/components/GardenOrbit";
 import { TeamGardens } from "@/components/TeamGardens";
 import {
+  BedItems,
   PhotoSphere,
   PhotoReview,
   type PhotoMemory,
@@ -32,6 +33,7 @@ import {
   useState,
   useSyncExternalStore,
   type PointerEvent,
+  type RefObject,
 } from "react";
 import type { SchoolProject } from "@/domain/models";
 import {
@@ -203,6 +205,9 @@ function GardenTour({
   layout,
   zones,
   at,
+  initialAngle,
+  cameraRef,
+  plan,
   onPick,
   busy,
   members,
@@ -212,6 +217,9 @@ function GardenTour({
   layout: SchoolLayout;
   zones: Zone[];
   at: number;
+  initialAngle: number;
+  cameraRef: RefObject<PhotoMemory | null>;
+  plan?: Plan;
   onPick: (zone: number) => void;
   busy: boolean;
   members?: Seat[];
@@ -222,7 +230,6 @@ function GardenTour({
   const reference = comparison?.at === at ? comparison.index : 0;
   const [map, setMap] = useState(false);
   const [failed, setFailed] = useState<string>();
-  const touch = useRef<[number, number] | null>(null);
   const site = layout.sites[layout.assignments[at]];
   const photos = site.photos.filter(
     (id, i) =>
@@ -234,7 +241,9 @@ function GardenTour({
     if (busy) return;
     setMap(false);
     compare(undefined);
-    onPick((zone + zones.length) % zones.length);
+    const next = (zone + zones.length) % zones.length;
+    if (next !== at) cameraRef.current = null;
+    onPick(next);
   }
   return (
     <section className={s.grid + " " + s.sceneTour}>
@@ -249,79 +258,38 @@ function GardenTour({
               if (first >= 0) pickZone(first);
             }}
           />
+        ) : reference === 0 ? (
+          <PhotoSphere
+            key={at + "-" + image.image}
+            place={at}
+            scene={{ image: image.image, zone: zones[at] }}
+            initialAngle={initialAngle}
+            cameraRef={cameraRef}
+            plan={plan}
+            onReturn={
+              photos.length > 1 ? () => compare({ at, index: 1 }) : undefined
+            }
+          />
         ) : (
-          <div
-            className={s.scenePicture}
-            onTouchStart={(e) => {
-              const t = e.touches[0];
-              touch.current =
-                e.touches.length === 1 ? [t.clientX, t.clientY] : null;
-            }}
-            onTouchCancel={() => {
-              touch.current = null;
-            }}
-            onTouchEnd={(e) => {
-              const origin = touch.current;
-              touch.current = null;
-              if (!origin || e.touches.length) return;
-              const t = e.changedTouches[0],
-                dx = t.clientX - origin[0],
-                dy = t.clientY - origin[1];
-              if (Math.abs(dx) > 52 && Math.abs(dx) > 2 * Math.abs(dy))
-                pickZone(at + (dx < 0 ? 1 : -1));
-            }}
-          >
+          <div className={s.scenePicture}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               key={photos[reference]}
               src={image.image}
-              alt={name + (reference ? " 학교 참고 사진" : " AI 예상 공간")}
+              alt={name + " 학교 참고 사진"}
               fetchPriority="high"
               draggable={false}
               onError={() => setFailed(image.image)}
               onLoad={() => setFailed(undefined)}
             />
-            <span className={s.sceneBadge}>
-              {reference ? "학교 참고 사진" : "AI 예상 공간"}
-            </span>
-            {photos.length > 1 && (
-              <button
-                type="button"
-                className={s.sceneCompare}
-                onClick={() =>
-                  compare(reference ? undefined : { at, index: 1 })
-                }
-              >
-                {reference ? "AI 공간 보기" : "학교 사진 보기"}
-              </button>
-            )}
-            {[-1, 1].map((direction) => (
-              <button
-                key={direction}
-                type="button"
-                disabled={busy}
-                className={s.sceneArrow}
-                data-right={direction > 0}
-                aria-label={direction > 0 ? "다음 장소" : "이전 장소"}
-                onClick={() => pickZone(at + direction)}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="24"
-                  height="24"
-                  aria-hidden="true"
-                >
-                  <path
-                    d={direction > 0 ? "M8 4l8 8-8 8" : "M16 4l-8 8 8 8"}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            ))}
+            <span className={s.sceneBadge}>학교 참고 사진</span>
+            <button
+              type="button"
+              className={s.sceneCompare}
+              onClick={() => compare(undefined)}
+            >
+              360° 공간 보기
+            </button>
             {failed === image.image && (
               <span role="alert">
                 사진을 불러오지 못했어요. 연결을 확인해 주세요.
@@ -351,9 +319,38 @@ function GardenTour({
           <strong>
             {letters[at]}　{name}
           </strong>
-          <span>
-            {at + 1} / {zones.length}
-          </span>
+          <div className={s.sceneNav} role="group" aria-label="장소 이동">
+            <span>
+              {at + 1} / {zones.length}
+            </span>
+            {[-1, 1].map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                disabled={busy}
+                className={s.sceneArrow}
+                data-right={direction > 0}
+                aria-label={direction > 0 ? "다음 장소" : "이전 장소"}
+                onClick={() => pickZone(at + direction)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="24"
+                  height="24"
+                  aria-hidden="true"
+                >
+                  <path
+                    d={direction > 0 ? "M8 4l8 8-8 8" : "M16 4l-8 8 8 8"}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ))}
+          </div>
         </div>
         <nav className={s.sceneStrip} aria-label="여섯 장소 둘러보기">
           {zones.map((z, i) => {
@@ -410,7 +407,8 @@ function GardenTour({
         </p>
         {children}
         <p className={s.micro}>
-          학교 사진을 참고해 AI가 만든 공간이에요. 실제 모습과 다를 수 있어요.
+          학교 사진을 참고해 AI가 그린 360° 풍경이에요. 사진에 없는 방향은
+          실제 모습과 다를 수 있어요.
         </p>
       </aside>
     </section>
@@ -471,6 +469,8 @@ export default function Florist({
   const [explore, visit] = useState(tour || shared ? preview : d.place);
   const [browsing, browse] = useState<number>();
   const source = zonePhoto(project.campusModel, d.place);
+  const scene =
+    sceneTour && source ? { image: source, zone: zones[d.place] } : undefined;
   const photo = tour
     ? sceneUrl(d.place)
     : source ||
@@ -546,7 +546,7 @@ export default function Florist({
     };
     if (ghost.current)
       ghost.current.style.backgroundImage =
-        "url(" + groundAsset(material) + ")";
+        "url(" + (sceneTour ? asset(material) : groundAsset(material)) + ")";
   }
   function dragFromPalette(e: PointerEvent<HTMLButtonElement>) {
     const g = transfer.current;
@@ -688,6 +688,15 @@ export default function Florist({
   const selection = tour ? explore : (taken ?? explore);
   const activeSite = layout?.assignments[d.place] ?? 0;
   const sceneZone = explore >= 0 ? explore : (taken ?? d.place);
+  const galleryPlan = useMemo(() => {
+    if (!sceneTour || step !== 0) return;
+    if (shared) {
+      if (mine?.zone !== sceneZone) return;
+      return d.place === sceneZone && d.items.length ? d : mine.plan;
+    }
+    const saved = sceneZone === d.place ? d : restore(key + ":bed:" + sceneZone);
+    return saved.place === sceneZone && saved.items.length ? saved : undefined;
+  }, [sceneTour, step, shared, mine, sceneZone, d, key]);
   const shownSite = browsing ?? layout?.assignments[selection] ?? activeSite;
   const location = layout?.sites[shownSite];
   const unavailable = (i: number) =>
@@ -726,6 +735,7 @@ export default function Florist({
   }
   function switchPlace(i: number) {
     if (shared || i === d.place || unavailable(i)) return;
+    if (sceneTour) cameraRef.current = null;
     choose(i);
     visit(i);
     select(-1);
@@ -1144,7 +1154,7 @@ export default function Florist({
           {team !== undefined && <b>{team + 1}모둠 · </b>}
           {nickname}
         </span>
-        {tour && step >= 2 && <PhotoReview plan={d} />}
+        {(tour || scene) && step >= 2 && <PhotoReview plan={d} scene={scene} />}
         {tour && !editing && (
           <button
             type="button"
@@ -1211,16 +1221,18 @@ export default function Florist({
                 ? "AI로 내 정원의 색을 찾아요"
                 : titles[step]}
         </h1>
-        {(tourEditor || (surveyEditor && sceneTour)) && !inOrbit && !shared && (
+        {((tourEditor && !inOrbit) || (editing && sceneTour)) && !shared && (
           <select
-            aria-label="꾸밀 공간 변경"
-            value=""
+            aria-label={sceneTour ? "꾸밀 구역 선택" : "꾸밀 공간 변경"}
+            value={sceneTour ? d.place : ""}
             disabled={busy}
             onChange={(e) => switchPlace(Number(e.target.value))}
           >
-            <option value="" disabled>
-              다른 공간 선택
-            </option>
+            {!sceneTour && (
+              <option value="" disabled>
+                다른 공간 선택
+              </option>
+            )}
             {(tour ? tourNames : zones.map((z) => z.name)).map((name, i) => (
               <option key={i} value={i} disabled={i === d.place}>
                 {letters[i]} · {name}
@@ -1235,6 +1247,9 @@ export default function Florist({
           layout={layout}
           zones={zones}
           at={sceneZone}
+          cameraRef={cameraRef}
+          initialAngle={initialAngle}
+          plan={galleryPlan}
           busy={busy}
           taken={taken}
           members={!needsTeam && shared ? teamMembers : undefined}
@@ -1425,7 +1440,16 @@ export default function Florist({
       ) : (
         <section className={s.grid}>
           <div>
-            {inOrbit && survey ? (
+            {(inOrbit && scene) || (tourEditor && !inOrbit) ? (
+              <PhotoSphere
+                key={scene ? d.place + "-" + scene.image : d.place}
+                place={d.place}
+                scene={scene}
+                initialAngle={initialAngle}
+                cameraRef={cameraRef}
+                edit={{ ...edit, tools: orbit }}
+              />
+            ) : inOrbit && survey ? (
               <SurveyOrbit
                 ref={orbit}
                 {...edit}
@@ -1444,14 +1468,6 @@ export default function Florist({
                 shared={shared}
                 overview={wide}
                 onZone={switchPlace}
-              />
-            ) : tourEditor ? (
-              <PhotoSphere
-                key={d.place}
-                place={d.place}
-                initialAngle={initialAngle}
-                cameraRef={cameraRef}
-                edit={{ ...edit, tools: orbit }}
               />
             ) : (
               <div
@@ -1578,6 +1594,12 @@ export default function Florist({
                   {(!result || compare || step < 2) &&
                     (tour ? (
                       <PlantedItems grounded items={d.items} active={-1} />
+                    ) : scene ? (
+                      <BedItems
+                        items={d.items}
+                        zone={scene.zone}
+                        active={editing ? active : -1}
+                      />
                     ) : (
                       d.items.map((item, i) => (
                         <span
