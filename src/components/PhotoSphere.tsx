@@ -3,6 +3,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent,
@@ -46,6 +47,9 @@ import {
 } from "@/lib/garden-panorama";
 import { PlantedItems } from "./PlantedItems";
 import { PlantSizeControls } from "./PlantSizeControls";
+import { OrbitPreview } from "./student/OrbitEditor";
+import { boseongOrbit } from "@/lib/boseong-orbit";
+import { gardenSceneIndex, makeBoseongDraft } from "@/lib/scene-packs";
 import s from "./PhotoSphere.module.css";
 
 export type PhotoMemory = { place: number; camera: PhotoCamera };
@@ -99,7 +103,33 @@ const mid = (a: Point, b: Point) => ({
 function initialView(angle: number) {
   return { ...home, yaw: Number.isFinite(angle) ? angle : 0 };
 }
-export function PhotoSphere({
+export function PhotoSphere(props: Props) {
+  const { scene, place, plan, edit, initialAngle } = props;
+  const site = gardenSceneIndex(scene?.image);
+  const [photo, setPhoto] = useState(!!initialAngle);
+  const zone = scene?.zone;
+  const model = useMemo(() => {
+    if (edit || site < 0 || !zone) return;
+    // A submitted team plan may omit its outline. The reference image still identifies the bed.
+    const shape = zone.outline?.length ? zone : makeBoseongDraft()?.zones[site];
+    if (shape) return boseongOrbit([{ ...shape, name: zone.name }], [site]);
+  }, [site, zone, edit]);
+  if (!model) return <PictureView {...props} />;
+  if (!photo)
+    return (
+      <OrbitPreview
+        key={site}
+        boseong={model}
+        plan={plan}
+        place={place}
+        showPhoto={() => setPhoto(true)}
+      />
+    );
+  return <PictureView {...props} toOrbit={() => setPhoto(false)} />;
+}
+
+function PictureView({
+  toOrbit,
   place,
   scene,
   initialAngle = 0,
@@ -107,7 +137,7 @@ export function PhotoSphere({
   onReturn,
   cameraRef,
   edit,
-}: Props) {
+}: Props & { toOrbit?: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [camera, setCamera] = useState(() =>
@@ -495,7 +525,9 @@ export function PhotoSphere({
             onSize={edit.onSize}
           />
         )}
-        <div className={s.tag}>360°　AI 예상 공간</div>
+        <div className={s.tag}>
+          {scene ? "AI 예상 사진" : "360°　AI 예상 공간"}
+        </div>
         {onReturn && (
           <button type="button" className={s.back} onClick={onReturn}>
             {scene ? "학교 사진 보기" : "실제 전경 보기"}
@@ -515,17 +547,25 @@ export function PhotoSphere({
         )}
       </div>
       <div className={s.bar}>
-        <output aria-live="off">{angle}°</output>
-        <input
-          aria-label="사진 회전 각도"
-          type="range"
-          min="0"
-          max="360"
-          step="1"
-          value={angle}
-          disabled={!images}
-          onChange={(e) => look({ yaw: +e.target.value })}
-        />
+        {toOrbit ? (
+          <button type="button" className={s.reset} onClick={toOrbit}>
+            360°로 돌아가기
+          </button>
+        ) : (
+          <output aria-live="off">{angle}°</output>
+        )}
+        {!scene && (
+          <input
+            aria-label="사진 회전 각도"
+            type="range"
+            min="0"
+            max="360"
+            step="1"
+            value={angle}
+            disabled={!images}
+            onChange={(e) => look({ yaw: +e.target.value })}
+          />
+        )}
         <div className={s.controls}>
           {[-1, 1].map((dir) => (
             <button
@@ -680,14 +720,14 @@ function Review({ plan, scene, close }: ReviewProps & { close: () => void }) {
       ref={ref}
       className={s.modal}
       onCancel={close}
-      aria-label="360° 사진 보기"
+      aria-label={scene ? "360° 정원 보기" : "360° 사진 보기"}
     >
       <div className={s.head}>
         <strong>
           {"ABCDEF"[plan.place]}　{scene?.zone.name ?? tourNames[plan.place]}
         </strong>
         <button type="button" onClick={close}>
-          사진 닫기
+          {scene ? "닫기" : "사진 닫기"}
         </button>
       </div>
       <PhotoSphere place={plan.place} plan={plan} scene={scene} />
@@ -699,7 +739,7 @@ export function PhotoReview({ plan, scene }: ReviewProps) {
   return (
     <>
       <button type="button" className={s.launch} onClick={() => open(true)}>
-        360° 사진 보기
+        {scene ? "360° 정원 보기" : "360° 사진 보기"}
       </button>
       {opened &&
         createPortal(

@@ -15,14 +15,34 @@ const paths = {
   concrete: "/assets/photoreal/schoolConcrete-texture.jpg",
   sand: "/assets/photoreal/sand-texture.jpg",
 };
-let pending: Promise<ReadonlyMap<string, HTMLImageElement>> | undefined;
+const boseongPaths = {
+  ...Object.fromEntries(
+    Array.from("abcdef", (key) => [
+      key,
+      "/assets/schools/boseong/garden/" + key + ".webp",
+    ]),
+  ),
+  "view-a": "/assets/schools/boseong/garden/view-a.webp",
+  tree: paths.tree,
+  pine: paths.pine,
+  crown: paths.crown,
+  paving: paths.paving,
+  concrete: paths.concrete,
+  sand: paths.sand,
+};
+const pending = new Map<
+  boolean,
+  Promise<ReadonlyMap<string, HTMLImageElement>>
+>();
 
 // Use only same-origin source photography. A second canvas or view change shares the decoded set.
-export function loadCampusPhotos() {
-  if (pending) return pending;
+export function loadCampusPhotos(boseong = false) {
+  const cached = pending.get(boseong);
+  if (cached) return cached;
+  const sources = boseong ? boseongPaths : paths;
   const photos = new Map<string, HTMLImageElement>();
-  pending = Promise.all(
-    Object.entries(paths).map(async ([name, url]) => {
+  const loaded = Promise.all(
+    Object.entries(sources).map(async ([name, url]) => {
       const image = new Image();
       image.decoding = "async";
       image.src = url;
@@ -34,10 +54,11 @@ export function loadCampusPhotos() {
       }
     }),
   ).then(() => {
-    if (photos.size !== Object.keys(paths).length) pending = undefined;
+    if (photos.size !== Object.keys(sources).length) pending.delete(boseong);
     return photos;
   });
-  return pending;
+  pending.set(boseong, loaded);
+  return loaded;
 }
 
 // Perspective is enabled only after the WebGL camera is ready, so the fallback,

@@ -6,6 +6,7 @@ import {
   mapGarden,
   projectOrbit,
   type OrbitCamera,
+  type OrbitItem,
 } from "./garden-orbit";
 
 const rootHeight = 1.1;
@@ -36,7 +37,7 @@ function usable(view: OrbitCamera, place: number) {
 
 // Intersect the camera ray with the planting plane. A reciprocal distance
 // of zero gives the parallel projection used by the canvas renderer.
-function unproject(view: OrbitCamera, point: Point, height: number) {
+export function unproject(view: OrbitCamera, point: Point, height: number) {
   const a = (view.angle * Math.PI) / 180;
   const e = (view.elevation * Math.PI) / 180;
   const sin = Math.sin(e),
@@ -95,6 +96,7 @@ export function hitOrbitItem(
   point: Point,
   tolerance: number,
   gravel = false,
+  mapped?: OrbitItem[],
 ): number {
   if (
     !usable(view, plan.place) ||
@@ -105,7 +107,11 @@ export function hitOrbitItem(
   )
     return -1;
   // Avoid returning shifted indices if a malformed save would be filtered by expandPlan.
-  if (isGroundPlan(plan) && plan.items.some((p) => !onGround(plan.place, p)))
+  if (
+    !mapped &&
+    isGroundPlan(plan) &&
+    plan.items.some((p) => !onGround(plan.place, p))
+  )
     return -1;
   const ground = gravel ? unproject(view, point, gravelHeight) : null;
   if (gravel && !ground) return -1;
@@ -113,7 +119,7 @@ export function hitOrbitItem(
     bestDepth = -Infinity;
   let nearest = -1,
     nearestDistance = tolerance;
-  mapGarden(plan).forEach((item, i) => {
+  (mapped ?? mapGarden(plan)).forEach((item, i) => {
     if (isGravel(item.kind) !== gravel) return;
     const p = projectOrbit(
       view,

@@ -6,8 +6,11 @@ export const BOSEONG_ID = "school-8602014";
 const paths = Array.from("abcdef", letter => "/assets/schools/boseong/garden/" + letter + ".webp");
 
 // Shared allowlist for the photo editor, class validation and server image decoding.
+export function gardenSceneIndex(image?: string) {
+  return image ? paths.indexOf(image) : -1;
+}
 export function isGardenScene(image?: string) {
-  return typeof image === "string" && paths.includes(image);
+  return gardenSceneIndex(image) >= 0;
 }
 
 // Match the four original inputs in any order. No source photo or class credentials

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { isGardenScene } from "@/lib/scene-packs";
+import { boseongOrbit } from "@/lib/boseong-orbit";
+import { gardenSceneIndex, isGardenScene } from "@/lib/scene-packs";
 import { SurveyOrbit } from "./SurveyOrbit";
 import { SchoolMap } from "@/components/SchoolMap";
 import { zonePhoto, type SchoolLayout } from "@/lib/school-layout";
@@ -89,6 +90,7 @@ function useGardenViews(
   tourEditor: boolean,
   key: string,
   place: number,
+  prepared?: Zone[],
 ) {
   const teamMembers = useMemo(
     () => seats.filter((member) => member.seat === team),
@@ -105,11 +107,27 @@ function useGardenViews(
     return tourNames.flatMap((_, i) => {
       if (i === place) return [];
       const saved = restore(key + ":bed:" + i);
+      if (prepared && saved.place === i && saved.items.length) {
+        const { x, y, w, h, name } = prepared[i];
+        return [
+          {
+            name,
+            plan: {
+              ...saved,
+              x,
+              y,
+              w,
+              h,
+              items: saved.items.filter((item) => fits(prepared[i], item)),
+            },
+          },
+        ];
+      }
       return saved.place === i && saved.items.length
         ? [{ name: tourNames[i], plan: expandPlan(saved) }]
         : [];
     });
-  }, [tourEditor, shared, teamMembers, key, place]);
+  }, [tourEditor, shared, teamMembers, key, place, prepared]);
   return { teamMembers, otherBeds };
 }
 function SitePhotos({
@@ -397,7 +415,7 @@ function GardenTour({
           aria-pressed={map}
           onClick={() => setMap(!map)}
         >
-          {map ? "정원 사진으로 돌아가기" : "학교 지도 보기"}
+          {map ? "정원으로 돌아가기" : "학교 지도 보기"}
         </button>
         <strong>
           {letters[at]} · {name}
@@ -407,8 +425,8 @@ function GardenTour({
         </p>
         {children}
         <p className={s.micro}>
-          학교 사진을 참고해 AI가 그린 360° 풍경이에요. 사진에 없는 방향은
-          실제 모습과 다를 수 있어요.
+          학교 사진과 배치도를 참고한 3D예요. AI 예상 사진과 실제 모습은 다를 수
+          있어요.
         </p>
       </aside>
     </section>
@@ -440,6 +458,15 @@ export default function Florist({
     !!layout &&
     zones.length === 6 &&
     zones.every((_, i) => isGardenScene(zonePhoto(project.campusModel, i)));
+  const boseong = useMemo(() => {
+    if (!sceneTour || !project.zones?.every((z) => z.outline?.length)) return;
+    const sites = project.zones.map((_, i) =>
+      gardenSceneIndex(zonePhoto(project.campusModel, i)),
+    );
+    // A teacher can reassign the six beds. Look up physical sites by image.
+    if (new Set(sites).size !== 6) return;
+    return boseongOrbit(project.zones, sites);
+  }, [sceneTour, project.zones, project.campusModel]);
   const practiceScenes = sceneTour && !shared;
   const query = useSearchParams();
   const zone =
@@ -487,7 +514,7 @@ export default function Florist({
   );
   const [step, go] = useState(openOrbit ? 1 : 0);
   const [view, setView] = useState<"orbit" | "photo">("orbit");
-  const [wide, startWide] = useState(openOrbit);
+  const [wide, startWide] = useState(openOrbit && (!boseong || preview < 0));
   const [rotateOnly, setRotateOnly] = useState(false);
   const tourEditor = tour && step === 1;
   const survey =
@@ -496,7 +523,7 @@ export default function Florist({
       : undefined;
   const surveyEditor = Boolean(survey && step === 1);
   const inOrbit = (tourEditor || surveyEditor) && view === "orbit";
-  const interactive = tourEditor || inOrbit;
+  const interactive = tourEditor || inOrbit || (!!boseong && surveyEditor);
   const cameraRef = useRef<PhotoMemory | null>(null);
   const initialAngle =
     preview >= 0 && explore === preview ? Number(query.get("angle")) : 0;
@@ -675,9 +702,10 @@ export default function Florist({
     room.seats,
     team,
     shared,
-    interactive && !practiceScenes,
+    interactive && (!practiceScenes || !!boseong),
     key,
     d.place,
+    boseong?.zones,
   );
   const otherPlans = useMemo(
     () => otherBeds.map(({ plan }) => plan),
@@ -694,7 +722,8 @@ export default function Florist({
       if (mine?.zone !== sceneZone) return;
       return d.place === sceneZone && d.items.length ? d : mine.plan;
     }
-    const saved = sceneZone === d.place ? d : restore(key + ":bed:" + sceneZone);
+    const saved =
+      sceneZone === d.place ? d : restore(key + ":bed:" + sceneZone);
     return saved.place === sceneZone && saved.items.length ? saved : undefined;
   }, [sceneTour, step, shared, mine, sceneZone, d, key]);
   const shownSite = browsing ?? layout?.assignments[selection] ?? activeSite;
@@ -1143,7 +1172,13 @@ export default function Florist({
     onErased: () => eraser(false),
   };
   return (
-    <main className={s.wrap}>
+    <main
+      className={s.wrap}
+      data-boseong={!!boseong}
+      data-step={step}
+      data-orbit={inOrbit}
+      data-shared={shared}
+    >
       <div className={s.top}>
         <Link href="/">
           <b>MOAKIT SCHOOL+　/　플로리스트</b>
@@ -1155,7 +1190,7 @@ export default function Florist({
           {nickname}
         </span>
         {(tour || scene) && step >= 2 && <PhotoReview plan={d} scene={scene} />}
-        {tour && !editing && (
+        {(tour || boseong) && !editing && (
           <button
             type="button"
             className={s.orbitEntry}
@@ -1221,25 +1256,27 @@ export default function Florist({
                 ? "AI로 내 정원의 색을 찾아요"
                 : titles[step]}
         </h1>
-        {((tourEditor && !inOrbit) || (editing && sceneTour)) && !shared && (
-          <select
-            aria-label={sceneTour ? "꾸밀 구역 선택" : "꾸밀 공간 변경"}
-            value={sceneTour ? d.place : ""}
-            disabled={busy}
-            onChange={(e) => switchPlace(Number(e.target.value))}
-          >
-            {!sceneTour && (
-              <option value="" disabled>
-                다른 공간 선택
-              </option>
-            )}
-            {(tour ? tourNames : zones.map((z) => z.name)).map((name, i) => (
-              <option key={i} value={i} disabled={i === d.place}>
-                {letters[i]} · {name}
-              </option>
-            ))}
-          </select>
-        )}
+        {((tourEditor && !inOrbit) ||
+          (editing && sceneTour && (!boseong || !inOrbit))) &&
+          !shared && (
+            <select
+              aria-label={sceneTour ? "꾸밀 구역 선택" : "꾸밀 공간 변경"}
+              value={sceneTour ? d.place : ""}
+              disabled={busy}
+              onChange={(e) => switchPlace(Number(e.target.value))}
+            >
+              {!sceneTour && (
+                <option value="" disabled>
+                  다른 공간 선택
+                </option>
+              )}
+              {(tour ? tourNames : zones.map((z) => z.name)).map((name, i) => (
+                <option key={i} value={i} disabled={i === d.place}>
+                  {letters[i]} · {name}
+                </option>
+              ))}
+            </select>
+          )}
       </div>
       {chooseTeam}
       {sceneTour && layout && step === 0 ? (
@@ -1440,7 +1477,8 @@ export default function Florist({
       ) : (
         <section className={s.grid}>
           <div>
-            {(inOrbit && scene) || (tourEditor && !inOrbit) ? (
+            {(inOrbit && scene && !boseong) ||
+            ((tourEditor || (surveyEditor && boseong)) && !inOrbit) ? (
               <PhotoSphere
                 key={scene ? d.place + "-" + scene.image : d.place}
                 place={d.place}
@@ -1449,7 +1487,7 @@ export default function Florist({
                 cameraRef={cameraRef}
                 edit={{ ...edit, tools: orbit }}
               />
-            ) : inOrbit && survey ? (
+            ) : inOrbit && survey && !boseong ? (
               <SurveyOrbit
                 ref={orbit}
                 {...edit}
@@ -1463,6 +1501,7 @@ export default function Florist({
             ) : inOrbit ? (
               <OrbitEditor
                 ref={orbit}
+                boseong={boseong}
                 {...edit}
                 others={otherPlans}
                 shared={shared}
@@ -1761,7 +1800,7 @@ export default function Florist({
               </p>
             )}
             {interactive && !chosen && recoverable}
-            {editing && !tour && !inOrbit && (
+            {editing && !tour && !boseong && !inOrbit && (
               <div className={s.placeHint}>
                 {!chosen && recoverable}
                 <p>

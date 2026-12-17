@@ -12,7 +12,9 @@ export function campusLight(
 ) {
   const sky = new T.HemisphereLight(0xeff6ff, 0xeed9c9, 1.95);
   const sun = new T.DirectionalLight(0xfff3db, 2.35);
-  sun.target.position.set(187, 0, -50);
+  if (campus.userData.school === "boseong")
+    sun.target.position.set(300, 0, 135);
+  else sun.target.position.set(187, 0, -50);
   sun.position.copy(sun.target.position).add(new T.Vector3(-220, 360, -180));
   scene.add(sky, sun, sun.target);
   sun.castShadow = true;

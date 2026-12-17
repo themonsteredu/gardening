@@ -245,8 +245,21 @@ const buildings = {
 /** Test rays from nine points inside the active bed toward the eye. */
 export function isCutaway(view: OrbitCamera, block: keyof typeof buildings) {
   if (view.editBed === undefined || !gardenBeds[view.editBed]) return false;
-  const [x0, z0, x1, z1] = gardenBeds[view.editBed];
-  const [left, back, right, front, low, high] = buildings[block];
+  return intersectsBuilding(view, gardenBeds[view.editBed], buildings[block]);
+}
+
+export function intersectsBuilding(
+  view: OrbitCamera,
+  [x0, z0, x1, z1]: readonly [number, number, number, number],
+  [left, back, right, front, low, high]: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ],
+) {
   const a = (view.angle * Math.PI) / 180;
   const e = (view.elevation * Math.PI) / 180;
   const sx = Math.sin(a) * Math.cos(e),

@@ -1260,3 +1260,92 @@
     margin: 0 0 12px;
   }
 }
+
+/* Keep the six destinations, the working area and the lesson controls together.
+   Reserve height for the selection tools before a plant is placed so that the
+   camera never jumps under the pointer. The page still flows for enlarged text. */
+@media screen and (min-width: 761px) {
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) {
+    --reserved-height: 405px;
+    --orbit-height: clamp(260px, 100dvh - var(--reserved-height) - var(--references-height, 0px), 610px);
+    padding: 9px clamp(16px, 2.4vw, 36px) 8px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .steps {
+    margin: 7px 0;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .steps span {
+    font-size: 15px;
+    padding-block: 5px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .heading {
+    margin-bottom: 9px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) h1 {
+    font-size: clamp(23px, 3.25dvh, 30px);
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .grid {
+    gap: 16px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .grid aside {
+    padding: 12px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .teamPanel {
+    padding: 7px 12px;
+    margin-bottom: 9px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .sceneCaption {
+    margin: 6px 0;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .categories,
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .actions {
+    margin-top: 8px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .choices {
+    margin: 8px 0;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .brush {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .brush input {
+    margin-top: 0;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .adjust,
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .aiHint {
+    margin-top: 7px;
+    padding-top: 7px;
+  }
+  .wrap[data-boseong="true"]:is([data-step="0"], [data-step="1"]) .references {
+    margin: 6px 0 0;
+  }
+  .wrap[data-boseong="true"][data-step="0"] {
+    max-width: clamp(860px, 215dvh - 625px, 1440px);
+  }
+  .wrap[data-boseong="true"][data-step="0"][data-shared="true"] {
+    max-width: clamp(825px, 215dvh - 842px, 1440px);
+  }
+  .wrap[data-boseong="true"][data-step="1"]:has(.references) {
+    --references-height: 55px;
+  }
+  .wrap[data-boseong="true"][data-step="1"][data-orbit="false"] {
+    max-width: clamp(840px, 248dvh - 765px - var(--references-height, 0px) * 2.5, 1440px);
+  }
+}
+@media screen and (min-width: 761px) and (max-width: 980px) {
+  .wrap[data-boseong="true"][data-step="1"] {
+    /* Toolbar and selected material controls can each take a second row. */
+    --reserved-height: 533px;
+  }
+  .wrap[data-boseong="true"][data-step="1"] .grid {
+    grid-template-columns: minmax(0, 1fr) 254px;
+  }
+  .wrap[data-boseong="true"][data-step="1"] .choices button {
+    font-size: 14px;
+    padding: 4px;
+  }
+}
+@media screen and (min-width: 761px) and (max-width: 980px) and (max-height: 850px) {
+  .wrap[data-boseong="true"][data-step="0"] .sceneStrip {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

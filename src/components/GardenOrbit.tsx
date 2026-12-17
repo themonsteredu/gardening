@@ -19,6 +19,7 @@ import {
   loadCampusPhotos,
   schoolView,
 } from "@/lib/garden-photo-view";
+import { drawBoseongFallback } from "@/lib/boseong-orbit-fallback";
 import { drawCampusFallback } from "@/lib/garden-orbit-fallback";
 import s from "./GardenOrbit.module.css";
 type Choice = { plan: Plan; name: string };
@@ -32,11 +33,13 @@ const limit = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
 const zoomLimit = (value: number) => limit(value, 0.6, 4);
 export function OrbitSurface({
+  boseong = false,
   view,
   items,
   editablePlace,
   setPerspective,
 }: {
+  boseong?: boolean;
   view: OrbitCamera;
   items: OrbitItem[];
   editablePlace?: number;
@@ -89,7 +92,14 @@ export function OrbitSurface({
             if (canvas.width !== v.width) canvas.width = v.width;
             if (canvas.height !== v.height) canvas.height = v.height;
             ctx.clearRect(0, 0, v.width, v.height);
-            drawCampusFallback(ctx, v, materials, images, edit, photos);
+            (boseong ? drawBoseongFallback : drawCampusFallback)(
+              ctx,
+              v,
+              materials,
+              images,
+              edit,
+              photos,
+            );
           },
           setGarden(data, map, place) {
             edit = place;
@@ -118,19 +128,30 @@ export function OrbitSurface({
     const webglModule = gl
       ? import("@/lib/garden-webgl").catch(() => null)
       : null;
-    Promise.all([loadCampusPhotos(), webglModule]).then(([textures, api]) => {
-      if (ended) return;
-      photos = textures;
-      if (!gl || !api || gl.isContextLost() || !photos.has("front"))
-        return fallback();
-      canvas.addEventListener("webglcontextlost", lost);
-      try {
-        mount(canvas, api.createOrbitRenderer(canvas, gl, photos), "webgl");
-      } catch {
-        canvas.removeEventListener("webglcontextlost", lost);
-        fallback();
-      }
-    });
+    Promise.all([loadCampusPhotos(boseong), webglModule]).then(
+      ([textures, api]) => {
+        if (ended) return;
+        photos = textures;
+        if (
+          !gl ||
+          !api ||
+          gl.isContextLost() ||
+          !photos.has(boseong ? "a" : "front")
+        )
+          return fallback();
+        canvas.addEventListener("webglcontextlost", lost);
+        try {
+          mount(
+            canvas,
+            api.createOrbitRenderer(canvas, gl, photos, boseong),
+            "webgl",
+          );
+        } catch {
+          canvas.removeEventListener("webglcontextlost", lost);
+          fallback();
+        }
+      },
+    );
     return () => {
       ended = true;
       canvas.removeEventListener("webglcontextlost", lost);
@@ -138,7 +159,7 @@ export function OrbitSurface({
       host.replaceChildren();
       gl?.getExtension("WEBGL_lose_context")?.loseContext();
     };
-  }, [setPerspective]);
+  }, [setPerspective, boseong]);
   useEffect(() => {
     if (!renderer) return;
     let cancelled = false;

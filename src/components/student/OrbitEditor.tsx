@@ -16,6 +16,12 @@ import {
   frontElevation,
   schoolView,
 } from "@/lib/garden-photo-view";
+import {
+  boseongView,
+  boseongCutaway,
+  type BoseongOrbit,
+} from "@/lib/boseong-orbit";
+import { surveyDrop, surveyMove } from "@/lib/survey-orbit";
 import { OrbitSurface } from "@/components/GardenOrbit";
 import { PlantSizeControls } from "@/components/PlantSizeControls";
 import { expandPlan, groundFrame, tourNames } from "@/lib/campus-tour";
@@ -46,6 +52,8 @@ export type OrbitTools = {
   drop: (kind: number, point: { clientX: number; clientY: number }) => void;
 };
 type Props = {
+  previewOnly?: { place: number; showPhoto: () => void };
+  boseong?: BoseongOrbit;
   ref: Ref<OrbitTools>;
   plan: Plan;
   others: Plan[];
@@ -82,7 +90,50 @@ const bound = (n: number, lo: number, hi: number) =>
 
 const distance = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y);
 
+const ignore = () => {};
+// The preview and the editor use the same camera, touch gestures and bed coordinates.
+// Map the single pictured bed to local slot zero, keeping its classroom letter in the UI.
+export function OrbitPreview({
+  boseong,
+  place,
+  plan,
+  showPhoto,
+}: {
+  boseong: BoseongOrbit;
+  place: number;
+  plan?: Plan;
+  showPhoto: () => void;
+}) {
+  const { x, y, w, h } = boseong.zones[0];
+  return (
+    <OrbitEditor
+      previewOnly={{ place, showPhoto }}
+      boseong={boseong}
+      ref={null}
+      plan={{ x, y, w, h, place: 0, mood: 0, items: plan?.items ?? [] }}
+      others={[]}
+      active={-1}
+      kind={0}
+      width={0}
+      erase={false}
+      shared
+      overview={false}
+      busy={false}
+      rotateOnly
+      free={ignore}
+      onZone={ignore}
+      onEdit={ignore}
+      onSize={ignore}
+      onSelect={ignore}
+      onError={ignore}
+      onErased={ignore}
+    />
+  );
+}
+
 export function OrbitEditor({
+  previewOnly,
+  boseong,
   ref,
   plan,
   others,
@@ -103,14 +154,28 @@ export function OrbitEditor({
   onErased,
 }: Props) {
   const stage = useRef<HTMLDivElement>(null);
+  const names = boseong?.names ?? tourNames;
+  const beds = boseong?.bounds ?? gardenBeds;
+  const projectPlan = boseong?.map ?? mapGarden;
+  const pointInBed = boseong?.pick ?? orbitToGarden;
+  const outline = boseong?.outline ?? bedPolygon;
+  const bedCenter = boseong?.center ?? centerOfBed;
   const [dimensions, resize] = useState([0, 0, 1]);
   const [perspective, setPerspective] = useState(false);
   const [whole, setWhole] = useState(overview);
   const [angle, rotate] = useState(
-    overview ? frontAngle : bedAngle(plan.place),
+    boseong
+      ? boseong.angle(overview ? -1 : plan.place)
+      : overview
+        ? frontAngle
+        : bedAngle(plan.place),
   );
   const [pitch, tilt] = useState(
-    overview ? frontElevation : bedElevation(plan.place),
+    boseong
+      ? boseong.pitch(overview ? -1 : plan.place)
+      : overview
+        ? frontElevation
+        : bedElevation(plan.place),
   );
   const [zoom, scale] = useState(1);
   const [showPins, pins] = useState(true);
@@ -123,42 +188,50 @@ export function OrbitEditor({
   const gesture = useRef<Drag | null>(null);
   const view = useMemo(
     () =>
-      schoolView(
+      (boseong ? boseongView : schoolView)(
         w,
         h,
         angle,
         pitch,
         zoom,
-        whole ? -1 : plan.place,
+        whole ? -1 : (boseong?.sites[plan.place] ?? plan.place),
         perspective,
       ),
-    [w, h, angle, pitch, zoom, whole, plan.place, perspective],
+    [w, h, angle, pitch, zoom, whole, plan.place, perspective, boseong],
   );
   // A projected back garden must not look like it is painted on a front wall.
   const hidden = useMemo(
     () =>
-      gardenBeds.map(
-        (_, i) =>
-          whole &&
-          (["main", "annex", "gym", "link", "canopy"] as const).some((block) =>
-            isCutaway({ ...view, editBed: i }, block),
-          ),
-      ),
-    [whole, view],
+      beds.map((_, i) => {
+        if (!whole) return false;
+        if (boseong) {
+          const camera = { ...view, editBed: boseong.sites[i] };
+          return (
+            boseongCutaway(camera, "main") || boseongCutaway(camera, "gym")
+          );
+        }
+        return (["main", "annex", "gym", "link", "canopy"] as const).some(
+          (block) => isCutaway({ ...view, editBed: i }, block),
+        );
+      }),
+    [whole, view, boseong, beds],
   );
   const plans = useMemo(() => {
     const list: Plan[] = [];
     for (const p of others)
       if (p.place !== plan.place && !list[p.place])
-        list[p.place] = expandPlan(p);
+        list[p.place] = boseong ? p : expandPlan(p);
     list[plan.place] = plan;
     if (draft) list[draft.place] = draft;
     return list;
-  }, [others, plan, draft]);
-  const items = useMemo(() => plans.flatMap((p) => mapGarden(p)), [plans]);
+  }, [others, plan, draft, boseong]);
+  const items = useMemo(
+    () => plans.flatMap((p) => projectPlan(p)),
+    [plans, projectPlan],
+  );
   const placed = useMemo(
-    () => mapGarden(plans[plan.place]),
-    [plans, plan.place],
+    () => projectPlan(plans[plan.place]),
+    [plans, plan.place, projectPlan],
   );
   const chosen = placed[active];
   const root = chosen && projectOrbit(view, chosen.x, 1.1, chosen.z);
@@ -205,6 +278,11 @@ export function OrbitEditor({
     onError("");
     setWhole(overview);
     scale(1);
+    if (boseong) {
+      rotate(boseong.angle(i));
+      tilt(boseong.pitch(i));
+      return;
+    }
     const rear = plan.place >= 3;
     rotate(overview ? (rear ? 162 : frontAngle) : bedAngle(i));
     tilt(overview ? (rear ? 70 : frontElevation) : bedElevation(i));
@@ -217,26 +295,32 @@ export function OrbitEditor({
     };
   }
   function areaAt(pt: Point) {
-    if (!hidden[plan.place] && orbitToGarden(view, plan.place, pt)) return plan;
+    if (!hidden[plan.place] && pointInBed(view, plan.place, pt)) return plan;
     if (!whole || shared) return null;
-    const place = gardenBeds.findIndex(
-      (_, i) => !hidden[i] && !!orbitToGarden(view, i, pt),
+    const place = beds.findIndex(
+      (_, i) => !hidden[i] && !!pointInBed(view, i, pt),
     );
     if (place < 0) return null;
-    return (
-      plans[place] ?? { ...groundFrame, place, mood: plan.mood, items: [] }
-    );
+    const { x, y, w, h } = boseong?.zones[place] ?? groundFrame;
+    return plans[place] ?? { x, y, w, h, place, mood: plan.mood, items: [] };
   }
   function add(source: Plan, pt: Point, k: number) {
-    const pos = orbitToGarden(view, source.place, pt);
+    const pos = pointInBed(view, source.place, pt);
     if (!pos) return;
     const item = {
       ...pos,
       kind: k,
       size: isGravel(k) ? width : defaultSize(k),
     };
+    const mark = boseong
+      ? surveyDrop(boseong.zones[source.place], item, !isGravel(k))
+      : item;
+    if (!mark) {
+      onError("화단 가장자리에서 조금 더 안쪽을 눌러 주세요.");
+      return;
+    }
     onEdit(
-      { ...source, items: [...source.items, item] },
+      { ...source, items: [...source.items, mark] },
       isGravel(k) ? -1 : source.items.length,
     );
   }
@@ -259,7 +343,14 @@ export function OrbitEditor({
   }));
   function hit(pt: Point, gravel: boolean, source: Plan) {
     if (hidden[source.place]) return -1;
-    return hitOrbitItem(view, source, pt, ratio * (whole ? 5 : 10), gravel);
+    return hitOrbitItem(
+      view,
+      source,
+      pt,
+      ratio * (whole ? 5 : 10),
+      gravel,
+      boseong?.map(source),
+    );
   }
   function down(e: PointerEvent<HTMLDivElement>) {
     if (
@@ -292,20 +383,16 @@ export function OrbitEditor({
     gesture.current = g;
     if (rotateOnly) return;
     if (painting) {
-      if (
-        erase ||
-        hidden[source.place] ||
-        !orbitToGarden(view, source.place, pt)
-      )
+      if (erase || hidden[source.place] || !pointInBed(view, source.place, pt))
         return;
       const id =
         source.items.reduce((n, p) => Math.max(p.stroke ?? 0, n), 0) + 1;
-      const pos = orbitToGarden(view, source.place, pt)!;
+      const pos = pointInBed(view, source.place, pt)!;
+      const stamp = { kind, size: width, ...pos, stroke: id };
+      if (boseong && !surveyDrop(boseong.zones[source.place], stamp, false))
+        return;
       g.stroke = { id, last: pt };
-      g.source = {
-        ...source,
-        items: [...source.items, { kind, size: width, ...pos, stroke: id }],
-      };
+      g.source = { ...source, items: [...source.items, stamp] };
       preview(g.source);
       return;
     }
@@ -321,7 +408,7 @@ export function OrbitEditor({
       }
     }
     if (index >= 0) {
-      const mark = mapGarden(g.source)[index];
+      const mark = projectPlan(g.source)[index];
       g.anchor = projectOrbit(view, mark.x, 1.1, mark.z);
       g.index = index;
     }
@@ -356,7 +443,7 @@ export function OrbitEditor({
     if (g.stroke) {
       const previous = g.stroke.last;
       const length = distance(pt, previous);
-      const [brush] = mapGarden({
+      const [brush] = projectPlan({
         ...g.source,
         items: g.source.items.slice(-1),
       });
@@ -372,8 +459,11 @@ export function OrbitEditor({
           x: previous.x + ((pt.x - previous.x) * j) / steps,
           y: previous.y + ((pt.y - previous.y) * j) / steps,
         };
-        const pos = orbitToGarden(view, g.source.place, sample);
-        if (pos) marks.push({ ...pos, kind, size: width, stroke: g.stroke.id });
+        const pos = pointInBed(view, g.source.place, sample);
+        if (!pos) continue;
+        const mark = { ...pos, kind, size: width, stroke: g.stroke.id };
+        if (!boseong || surveyDrop(boseong.zones[g.source.place], mark, false))
+          marks.push(mark);
       }
       g.stroke.last = pt;
       if (marks.length) {
@@ -384,7 +474,7 @@ export function OrbitEditor({
     }
     if (!g.moved) return;
     if (g.anchor) {
-      const pos = orbitToGarden(
+      const pos = pointInBed(
         view,
         g.source.place,
         { x: g.anchor.x + dx, y: g.anchor.y + dy },
@@ -394,7 +484,11 @@ export function OrbitEditor({
         g.source = {
           ...g.source,
           items: g.source.items.map((it, i) =>
-            i === g.index ? { ...it, ...pos } : it,
+            i !== g.index
+              ? it
+              : boseong
+                ? surveyMove(boseong.zones[g.source.place], it, pos)
+                : { ...it, ...pos },
           ),
         };
         preview(g.source);
@@ -448,58 +542,61 @@ export function OrbitEditor({
         : "화단을 쓸어 자갈길을 그려요. 밖을 끌면 학교가 돌아가요."
       : "화단을 눌러 심고, 빈 곳을 좌우로 끌어 돌리거나 위아래로 끌어 높이를 바꿔요.";
   return (
-    <div className={s.studio}>
-      <div className={s.toolbar}>
-        <div role="group" aria-label="3D 조작">
-          <button
-            type="button"
-            aria-pressed={!rotateOnly}
-            onClick={() => free(false)}
-          >
-            배치
-          </button>
-          <button
-            type="button"
-            aria-pressed={rotateOnly}
-            onClick={() => free(true)}
-          >
-            회전만
-          </button>
+    <div className={s.studio} data-boseong={!!boseong}>
+      {!previewOnly && (
+        <div className={s.toolbar}>
+          <div role="group" aria-label="3D 조작">
+            <button
+              type="button"
+              aria-pressed={!rotateOnly}
+              onClick={() => free(false)}
+            >
+              배치
+            </button>
+            <button
+              type="button"
+              aria-pressed={rotateOnly}
+              onClick={() => free(true)}
+            >
+              회전만
+            </button>
+          </div>
+          <div role="group" aria-label="보는 범위">
+            <button
+              type="button"
+              aria-pressed={!whole}
+              onClick={() => inspect(plan.place)}
+            >
+              내 화단
+            </button>
+            <button
+              type="button"
+              aria-pressed={whole}
+              onClick={() => inspect(-1)}
+            >
+              학교 전체
+            </button>
+          </div>
+          {!shared && (
+            <select
+              aria-label="꾸밀 구역 선택"
+              value={plan.place}
+              onChange={(e) => inspect(+e.target.value)}
+            >
+              {names.map((name, i) => (
+                <option key={i} value={i}>
+                  {letters[i]} · {name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
-        <div role="group" aria-label="보는 범위">
-          <button
-            type="button"
-            aria-pressed={!whole}
-            onClick={() => inspect(plan.place)}
-          >
-            내 화단
-          </button>
-          <button
-            type="button"
-            aria-pressed={whole}
-            onClick={() => inspect(-1)}
-          >
-            학교 전체
-          </button>
-        </div>
-        {!shared && (
-          <select
-            aria-label="꾸밀 구역 선택"
-            value={plan.place}
-            onChange={(e) => inspect(+e.target.value)}
-          >
-            {tourNames.map((name, i) => (
-              <option key={i} value={i}>
-                {letters[i]} · {name}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+      )}
       <div
         className={s.stage}
-        data-orbit-edit="true"
-        data-place={plan.place}
+        data-orbit-edit={!previewOnly}
+        data-orbit-preview={!!previewOnly}
+        data-place={previewOnly?.place ?? plan.place}
         data-angle={Math.round(view.angle)}
         data-pitch={Math.round(pitch)}
         data-zoom={zoom.toFixed(3)}
@@ -507,7 +604,9 @@ export function OrbitEditor({
         data-rotate={rotateOnly}
         ref={stage}
         role="group"
-        aria-label="학교 360° 정원 꾸미기"
+        aria-label={
+          previewOnly ? "학교 360° 둘러보기" : "학교 360° 정원 꾸미기"
+        }
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
@@ -528,6 +627,7 @@ export function OrbitEditor({
         onLostPointerCapture={finish}
       >
         <OrbitSurface
+          boseong={!!boseong}
           setPerspective={setPerspective}
           view={view}
           items={items}
@@ -541,13 +641,13 @@ export function OrbitEditor({
             className={s.guide}
             data-planted={plan.items.length > 0}
           >
-            {gardenBeds.map((_, i) =>
+            {beds.map((_, i) =>
               !hidden[i] && (i === plan.place || (whole && !shared)) ? (
                 <polygon
                   key={i}
                   data-bed={i}
                   data-current={i === plan.place}
-                  points={bedPolygon(view, i)
+                  points={outline(view, i)
                     .map((p) => [p.x, p.y].join(","))
                     .join(" ")}
                   vectorEffect="non-scaling-stroke"
@@ -604,9 +704,9 @@ export function OrbitEditor({
           showPins &&
           w > 0 &&
           h > 0 &&
-          tourNames.map((n, i) => {
+          names.map((n, i) => {
             if (shared && i !== plan.place) return null;
-            const p = centerOfBed(i),
+            const p = bedCenter(i),
               pos = projectOrbit(view, p.x, 1.1, p.z);
             // Keep the planting point free even on small screens.
             const pinCenter =
@@ -629,10 +729,21 @@ export function OrbitEditor({
               </button>
             );
           })}
+        {previewOnly && (
+          <button
+            type="button"
+            className={s.openPhoto}
+            onClick={previewOnly.showPhoto}
+          >
+            사진 보기
+          </button>
+        )}
         <span className={s.tag}>
           {whole
             ? "학교 전체"
-            : letters[plan.place] + " · " + tourNames[plan.place]}
+            : letters[previewOnly?.place ?? plan.place] +
+              " · " +
+              names[plan.place]}
           　{Math.round(view.angle) % 360}°
         </span>
         <div className={s.scale}>
@@ -665,15 +776,17 @@ export function OrbitEditor({
         >
           ↶
         </button>
-        <input
-          type="range"
-          aria-label="학교 회전 각도"
-          aria-valuetext={Math.round(angle) + "도"}
-          min="0"
-          max="360"
-          value={Math.round(angle)}
-          onChange={(e) => rotate(+e.target.value)}
-        />
+        {!boseong && (
+          <input
+            type="range"
+            aria-label="학교 회전 각도"
+            aria-valuetext={Math.round(angle) + "도"}
+            min="0"
+            max="360"
+            value={Math.round(angle)}
+            onChange={(e) => rotate(+e.target.value)}
+          />
+        )}
         <button
           type="button"
           aria-label="오른쪽으로 30도 회전"
@@ -681,23 +794,42 @@ export function OrbitEditor({
         >
           ↷
         </button>
-        <label className={s.pitch}>
-          높이
-          <input
-            type="range"
-            aria-label="시점 높이"
-            min={minPitch}
-            max={maxPitch}
-            value={Math.round(pitch)}
-            aria-valuetext={Math.round(pitch) + "도"}
-            onChange={(e) => tilt(+e.target.value)}
-          />
-          <span>{Math.round(pitch)}°</span>
-        </label>
+        {boseong ? (
+          <div className={s.tiltButtons}>
+            <button
+              type="button"
+              aria-label="시점 낮추기"
+              onClick={() => tilt(bound(pitch - 12, minPitch, maxPitch))}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              aria-label="시점 높이기"
+              onClick={() => tilt(bound(pitch + 12, minPitch, maxPitch))}
+            >
+              ↑
+            </button>
+          </div>
+        ) : (
+          <label className={s.pitch}>
+            높이
+            <input
+              type="range"
+              aria-label="시점 높이"
+              min={minPitch}
+              max={maxPitch}
+              value={Math.round(pitch)}
+              aria-valuetext={Math.round(pitch) + "도"}
+              onChange={(e) => tilt(+e.target.value)}
+            />
+            <span>{Math.round(pitch)}°</span>
+          </label>
+        )}
         <button
           type="button"
           onClick={() => {
-            rotate(0);
+            rotate(boseong ? 180 : 0);
             tilt(whole ? 24 : 39);
             scale(1);
           }}
@@ -707,7 +839,7 @@ export function OrbitEditor({
         <button
           type="button"
           onClick={() => {
-            rotate(180);
+            rotate(boseong ? 0 : 180);
             tilt(whole ? 34 : 40);
             scale(1);
           }}
@@ -727,11 +859,20 @@ export function OrbitEditor({
           시점 초기화
         </button>
       </div>
-      <p className={s.hint}>{hint}</p>
-      <small className={s.origin}>
-        학교 전경 사진을 참고한 3D입니다. 건물 뒤편과 주변 풍경은 추정한
-        모습이에요.
-      </small>
+      {previewOnly ? (
+        <p className={s.hint}>
+          좌우로 끌어 화단을 돌리고, 위아래로 끌어 높이를 바꿔요.
+        </p>
+      ) : (
+        <>
+          <p className={s.hint}>{hint}</p>
+          <small className={s.origin}>
+            {boseong
+              ? "학교 사진과 배치도를 참고한 3D예요. 건물과 화단의 위치는 실제와 다를 수 있어요."
+              : "학교 전경 사진을 참고한 3D입니다. 건물 뒤편과 주변 풍경은 추정한 모습이에요."}
+          </small>
+        </>
+      )}
     </div>
   );
 }

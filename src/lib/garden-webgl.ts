@@ -1,4 +1,7 @@
 import * as T from "three";
+import { createBoseongCampus } from "./boseong-campus-model";
+import { boseongBeds, boseongCutaway } from "./boseong-orbit";
+import { intersectsBuilding } from "./garden-orbit";
 import { createGardenCampus } from "./garden-campus-model";
 import { groundAnchor } from "./campus-tour";
 import { campusLight, sunAngle } from "./garden-photo-light";
@@ -51,6 +54,7 @@ export function createOrbitRenderer(
   canvas: HTMLCanvasElement,
   context: WebGL2RenderingContext,
   photos: ReadonlyMap<string, HTMLImageElement>,
+  boseong = false,
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -62,10 +66,14 @@ export function createOrbitRenderer(
   const scene = new T.Scene();
   scene.background = new T.Color(0xc9dbdf);
   const camera = new T.PerspectiveCamera(40, 1, 1, 2600);
-  const campus = createGardenCampus(T, photos);
+  const campus = (boseong ? createBoseongCampus : createGardenCampus)(
+    T,
+    photos,
+  );
+  const largeTree = campus.getObjectByName("bos-tree");
+  const innerTrees = campus.getObjectByName("bos-inner");
   const skyline = campus.getObjectByName("skyline") as
-    | T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial>
-    | undefined;
+    T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial> | undefined;
   const blocks = (["main", "annex", "gym", "link", "canopy"] as const).map(
     (name) => ({ name, group: campus.getObjectByName(name) }),
   );
@@ -241,8 +249,22 @@ export function createOrbitRenderer(
       y + distance * Math.sin(e),
       z - distance * Math.cos(e) * Math.cos(a),
     );
-    for (const { name, group } of blocks)
-      if (group) group.visible = !isCutaway(view, name);
+    for (const { name, group } of blocks) {
+      if (!group) continue;
+      group.visible = boseong
+        ? !(name === "main" || name === "gym") || !boseongCutaway(view, name)
+        : !isCutaway(view, name);
+    }
+    if (largeTree)
+      largeTree.visible =
+        view.editBed === undefined ||
+        !intersectsBuilding(
+          view,
+          boseongBeds[view.editBed],
+          [148, 138, 172, 162, 0, 44],
+        );
+    if (innerTrees)
+      innerTrees.visible = view.editBed === undefined || elevation >= 28;
     // At steep elevations the horizon leaves the frame. Never show the
     // vertical panorama from overhead as a ring cutting through the town.
     if (skyline) {

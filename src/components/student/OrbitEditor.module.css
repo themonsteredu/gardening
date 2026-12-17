@@ -63,7 +63,7 @@
   border: 1px solid #c6d5c9;
   border-radius: 15px;
   width: 100%;
-  height: clamp(295px, min(57cqw, 49dvh), 548px);
+  height: var(--orbit-height, clamp(295px, min(57cqw, 49dvh), 548px));
 }
 .stage[data-rotate="true"] {
   cursor: grab;
@@ -278,4 +278,60 @@
 }
 .stage[data-whole="false"]:active .guide[data-planted="true"] polygon {
   opacity: 0.52;
+}
+
+.studio[data-boseong="true"] .camera {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(36px, 1fr)) minmax(78px, 2fr) repeat(
+      3,
+      minmax(35px, 1fr)
+    ) minmax(92px, 1.5fr);
+  gap: 5px;
+}
+.studio[data-boseong="true"] .camera button {
+  padding: 4px 2px;
+  min-width: 0;
+}
+.tiltButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+@container (max-width:405px) {
+  .studio[data-boseong="true"] .camera {
+    grid-template-columns: 1fr 1fr 2fr;
+  }
+  .studio[data-boseong="true"] .camera button:last-child {
+    grid-column: span 3;
+  }
+}
+
+.stage[data-orbit-preview="true"] {
+  height: auto;
+  aspect-ratio: 1672 / 941;
+}
+.studio .stage .openPhoto {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  min-height: 38px;
+  padding: 6px 12px;
+  background: #fffffff2;
+  color: #15382c;
+  font-size: 14px;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px #17271922;
+}
+.studio:has([data-orbit-preview="true"]) .camera button {
+  cursor: pointer;
+  background: #fff;
+  color: #144836;
+  border: 1px solid #bfd1c7;
+  border-radius: 10px;
+  margin: 0;
+}
+.studio:has([data-orbit-preview="true"]) p.hint {
+  margin: 4px 0 0;
+  font-size: 14px;
 }
