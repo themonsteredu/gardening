@@ -299,10 +299,10 @@
 }
 @container (max-width:405px) {
   .studio[data-boseong="true"] .camera {
-    grid-template-columns: 1fr 1fr 2fr;
+    grid-template-columns: repeat(3, minmax(36px, 1fr)) minmax(94px, 1.3fr);
   }
-  .studio[data-boseong="true"] .camera button:last-child {
-    grid-column: span 3;
+  .studio[data-boseong="true"] .tiltButtons {
+    grid-column: span 2;
   }
 }
 
