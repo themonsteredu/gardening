@@ -23,6 +23,7 @@ const boseongPaths = {
     ]),
   ),
   "view-a": "/assets/schools/boseong/garden/view-a.webp",
+  lawn: "/assets/photoreal/lawn-texture.jpg",
   tree: paths.tree,
   pine: paths.pine,
   crown: paths.crown,

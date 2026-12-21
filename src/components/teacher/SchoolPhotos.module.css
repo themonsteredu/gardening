@@ -1,4 +1,5 @@
 .picker {
+  container-type: inline-size;
   min-width: 0;
   color: #183b31;
   line-height: 1.55;
@@ -17,9 +18,53 @@
   cursor: default;
   opacity: 0.52;
 }
-.picker button:focus-visible {
+.picker button:focus-visible,
+.picker select:focus-visible {
   outline: 3px solid #008b70;
   outline-offset: 2px;
+}
+.guide {
+  margin-bottom: 14px;
+}
+.guide ol {
+  counter-reset: shot;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding: 0;
+  margin: 10px 0;
+}
+.guide li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.guide li::before {
+  counter-increment: shot;
+  content: counter(shot);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #e1eee6;
+  color: #185743;
+  font-weight: 650;
+  font-size: 0.87rem;
+}
+@container (min-width: 820px) {
+  .guide ol {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width: 400px) {
+  .guide ol {
+    grid-template-columns: 1fr;
+  }
 }
 .drop,
 .footer,
@@ -70,7 +115,7 @@
   color: #456456;
 }
 .limit {
-  flex: 1 1 180px;
+  flex: 1 1 235px;
 }
 .tip {
   margin-top: 9px;
@@ -131,11 +176,25 @@
   font-variant-numeric: tabular-nums;
 }
 .caption {
-  padding-left: 9px;
+  padding: 0 4px 5px 8px;
   font-size: 0.87rem;
   gap: 4px;
 }
-.caption span {
+.caption select {
+  min-height: 44px;
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  color: #185743;
+  background: #f4f8f4;
+  border-radius: 7px;
+  border: 1px solid #c5d8ca;
+  cursor: pointer;
+}
+.filename {
+  display: block;
+  font-size: 0.87rem;
+  margin: 6px 9px 3px;
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -145,6 +204,7 @@
 .caption button,
 .footer button {
   min-width: 44px;
+  margin-left: auto;
   flex: none;
   color: #88462f;
   text-decoration: underline;
@@ -186,7 +246,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (max-width: 560px) {
+@container (max-width: 560px) {
   .gallery {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -207,5 +267,10 @@
   }
   .preview button {
     padding: 8px 10px;
+  }
+}
+@container (max-width: 263px) {
+  .gallery {
+    grid-template-columns: 1fr;
   }
 }

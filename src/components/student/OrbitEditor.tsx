@@ -20,8 +20,6 @@ import { blockKeys } from "@/lib/boseong-layout";
 import {
   boseongView,
   boseongFieldView,
-  fieldAngle,
-  fieldPitch,
   boseongCutaway,
   type BoseongOrbit,
 } from "@/lib/boseong-orbit";
@@ -50,9 +48,15 @@ import {
   hitOrbitItem,
   orbitToGarden,
 } from "@/lib/garden-orbit-edit";
+import { bongsunWalk, bongsunFieldView } from "@/lib/bongsun-walk";
+import { boseongWalk } from "@/lib/boseong-walk";
+import { FieldWalkControls, useFieldWalk } from "./BoseongWalk";
 import s from "./OrbitEditor.module.css";
 
+const noPlants: ReturnType<typeof mapGarden> = [];
+
 export type OrbitTools = {
+  focusBed?: () => void;
   drop: (kind: number, point: { clientX: number; clientY: number }) => void;
 };
 type Props = {
@@ -168,7 +172,9 @@ export function OrbitEditor({
   const bedCenter = boseong?.center ?? centerOfBed;
   const [dimensions, resize] = useState([0, 0, 1]);
   const [perspective, setPerspective] = useState(false);
-  const [field, setField] = useState(!!(boseong && fieldStart));
+  const route = boseong ? boseongWalk : bongsunWalk;
+  const { fieldAngle, fieldPitch } = route;
+  const [field, setField] = useState(!!fieldStart);
   const rotateOnly = field || rotateMode;
   const minPitch = field ? -46 : 8,
     maxPitch = field ? 55 : 89,
@@ -194,6 +200,18 @@ export function OrbitEditor({
   );
   const [zoom, scale] = useState(1);
   const [showPins, pins] = useState(true);
+  const walking = field && perspective;
+  const walk = useFieldWalk(
+    route,
+    walking,
+    angle,
+    pitch,
+    zoom,
+    rotate,
+    tilt,
+    scale,
+  );
+  const { metres } = walk;
   // A second finger can turn a pending move or gravel stroke into a pinch.
   // Only commit to the classroom plan on a single-pointer release.
   const [draft, preview] = useState<Plan>();
@@ -204,7 +222,15 @@ export function OrbitEditor({
   const view = useMemo(
     () =>
       field
-        ? boseongFieldView(w, h, angle, pitch, zoom, perspective)
+        ? (boseong ? boseongFieldView : bongsunFieldView)(
+            w,
+            h,
+            angle,
+            pitch,
+            zoom,
+            perspective,
+            metres,
+          )
         : (boseong ? boseongView : schoolView)(
             w,
             h,
@@ -214,7 +240,19 @@ export function OrbitEditor({
             whole ? -1 : (boseong?.sites[plan.place] ?? plan.place),
             perspective,
           ),
-    [w, h, angle, pitch, zoom, field, whole, plan.place, perspective, boseong],
+    [
+      w,
+      h,
+      angle,
+      pitch,
+      zoom,
+      field,
+      whole,
+      plan.place,
+      perspective,
+      boseong,
+      metres,
+    ],
   );
   // A projected back garden must not look like it is painted on a front wall.
   const hidden = useMemo(
@@ -297,6 +335,7 @@ export function OrbitEditor({
       onZone(i);
     }
     onError("");
+    walk.reset();
     setField(false);
     setWhole(overview);
     scale(1);
@@ -347,6 +386,10 @@ export function OrbitEditor({
     );
   }
   useImperativeHandle(ref, () => ({
+    focusBed() {
+      if (field || whole) inspect(plan.place);
+      free(false);
+    },
     drop(id, point) {
       if (field) {
         onError("내 화단을 누르면 다시 심을 수 있어요.");
@@ -391,6 +434,7 @@ export function OrbitEditor({
         (e.target as HTMLElement).closest("button, [data-size-controls]"))
     )
       return;
+    if (walking) walk.stop();
     const pt = toPixel(e);
     if (!w || !h) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -573,15 +617,17 @@ export function OrbitEditor({
     }
     add(target, g.start, kind);
   }
-  const hint = field
-    ? "보성초 3D 모형을 끌어 둘러보세요. 내 화단을 누르면 다시 심을 수 있어요."
-    : rotateOnly
-      ? "좌우로 끌어 돌리고 위아래로 끌어 높이를 바꿔요. 두 손가락으로 확대하거나 줄여요."
-      : painting
-        ? erase
-          ? "지울 자갈길을 누르세요."
-          : "화단을 쓸어 자갈길을 그려요. 밖을 끌면 학교가 돌아가요."
-        : "화단을 눌러 심고, 빈 곳을 좌우로 끌어 돌리거나 위아래로 끌어 높이를 바꿔요.";
+  const hint = walking
+    ? "장소를 누르면 그곳으로 이동해요. 산책 중 화면을 끌면 멈춰서 둘러볼 수 있어요."
+    : field
+      ? "학교 3D 모형을 끌어 둘러보세요. 내 화단을 누르면 다시 심을 수 있어요."
+      : rotateOnly
+        ? "좌우로 끌어 돌리고 위아래로 끌어 높이를 바꿔요. 두 손가락으로 확대하거나 줄여요."
+        : painting
+          ? erase
+            ? "지울 자갈길을 누르세요."
+            : "화단을 쓸어 자갈길을 그려요. 밖을 끌면 학교가 돌아가요."
+          : "화단을 눌러 심고, 빈 곳을 좌우로 끌어 돌리거나 위아래로 끌어 높이를 바꿔요.";
   return (
     <div className={s.studio} data-boseong={!!boseong}>
       {!previewOnly && (
@@ -620,7 +666,7 @@ export function OrbitEditor({
             >
               학교 전체
             </button>
-            {boseong && (
+            {(boseong || perspective) && (
               <button type="button" aria-pressed={field} onClick={fromField}>
                 운동장 시점
               </button>
@@ -651,6 +697,10 @@ export function OrbitEditor({
         data-zoom={zoom.toFixed(3)}
         data-whole={whole}
         data-field={field}
+        data-walk={walking ? metres.toFixed(2) : undefined}
+        onClickCapture={() => {
+          if (walking) walk.stop();
+        }}
         data-rotate={rotateOnly}
         ref={stage}
         role="group"
@@ -660,6 +710,8 @@ export function OrbitEditor({
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
+          if (walking && (e.key.startsWith("Arrow") || e.key === "Escape"))
+            walk.stop();
           if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             e.preventDefault();
             rotate(normalizeAngle(angle + (e.key === "ArrowLeft" ? -10 : 10)));
@@ -684,7 +736,7 @@ export function OrbitEditor({
           boseong={!!boseong}
           setPerspective={setPerspective}
           view={view}
-          items={items}
+          items={walking && walk.before ? noPlants : items}
           editablePlace={rotateOnly || whole ? undefined : plan.place}
         />
         {w > 0 && h > 0 && !rotateOnly && (
@@ -812,13 +864,17 @@ export function OrbitEditor({
         )}
         <span className={s.tag}>
           {field
-            ? "운동장 시점"
+            ? walking
+              ? (walk.here?.name ?? "산책로") +
+                (walk.before ? " · 심기 전" : "")
+              : "운동장 시점"
             : whole
               ? "학교 전체"
               : letters[previewOnly?.place ?? plan.place] +
                 " · " +
                 names[plan.place]}
-          　{Math.round(view.angle) % 360}°
+          {"　"}
+          {Math.round(view.angle) % 360}°
         </span>
         <div className={s.scale}>
           {whole && !field && (
@@ -842,109 +898,113 @@ export function OrbitEditor({
           </button>
         </div>
       </div>
-      <div className={s.camera}>
-        <button
-          type="button"
-          aria-label="왼쪽으로 30도 회전"
-          onClick={() => rotate(normalizeAngle(angle - 30))}
-        >
-          ↶
-        </button>
-        {!boseong && (
-          <input
-            type="range"
-            aria-label="학교 회전 각도"
-            aria-valuetext={Math.round(angle) + "도"}
-            min="0"
-            max="360"
-            value={Math.round(angle)}
-            onChange={(e) => rotate(+e.target.value)}
-          />
-        )}
-        <button
-          type="button"
-          aria-label="오른쪽으로 30도 회전"
-          onClick={() => rotate(normalizeAngle(angle + 30))}
-        >
-          ↷
-        </button>
-        {boseong ? (
-          <div className={s.tiltButtons}>
-            <button
-              type="button"
-              aria-label="시점 낮추기"
-              onClick={() =>
-                tilt(bound(pitch - (field ? -12 : 12), minPitch, maxPitch))
-              }
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              aria-label="시점 높이기"
-              onClick={() =>
-                tilt(bound(pitch + (field ? -12 : 12), minPitch, maxPitch))
-              }
-            >
-              ↑
-            </button>
-          </div>
-        ) : (
-          <label className={s.pitch}>
-            높이
+      {walking ? (
+        <FieldWalkControls walk={walk} planted={items.length > 0} />
+      ) : (
+        <div className={s.camera}>
+          <button
+            type="button"
+            aria-label="왼쪽으로 30도 회전"
+            onClick={() => rotate(normalizeAngle(angle - 30))}
+          >
+            ↶
+          </button>
+          {!boseong && (
             <input
               type="range"
-              aria-label="시점 높이"
-              min={minPitch}
-              max={maxPitch}
-              value={Math.round(pitch)}
-              aria-valuetext={Math.round(pitch) + "도"}
-              onChange={(e) => tilt(+e.target.value)}
+              aria-label="학교 회전 각도"
+              aria-valuetext={Math.round(angle) + "도"}
+              min="0"
+              max="360"
+              value={Math.round(angle)}
+              onChange={(e) => rotate(+e.target.value)}
             />
-            <span>{Math.round(pitch)}°</span>
-          </label>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setField(false);
-            rotate(boseong ? 180 : 0);
-            tilt(whole ? (boseong ? 36 : 24) : 39);
-            scale(1);
-          }}
-        >
-          앞
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setField(false);
-            rotate(boseong ? 0 : 180);
-            tilt(whole ? 34 : 40);
-            scale(1);
-          }}
-        >
-          뒤
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setField(false);
-            tilt(89);
-            scale(1);
-          }}
-        >
-          위
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            field ? fromField() : inspect(whole ? -1 : plan.place)
-          }
-        >
-          시점 초기화
-        </button>
-      </div>
+          )}
+          <button
+            type="button"
+            aria-label="오른쪽으로 30도 회전"
+            onClick={() => rotate(normalizeAngle(angle + 30))}
+          >
+            ↷
+          </button>
+          {boseong ? (
+            <div className={s.tiltButtons}>
+              <button
+                type="button"
+                aria-label="시점 낮추기"
+                onClick={() =>
+                  tilt(bound(pitch - (field ? -12 : 12), minPitch, maxPitch))
+                }
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                aria-label="시점 높이기"
+                onClick={() =>
+                  tilt(bound(pitch + (field ? -12 : 12), minPitch, maxPitch))
+                }
+              >
+                ↑
+              </button>
+            </div>
+          ) : (
+            <label className={s.pitch}>
+              높이
+              <input
+                type="range"
+                aria-label="시점 높이"
+                min={minPitch}
+                max={maxPitch}
+                value={Math.round(pitch)}
+                aria-valuetext={Math.round(pitch) + "도"}
+                onChange={(e) => tilt(+e.target.value)}
+              />
+              <span>{Math.round(pitch)}°</span>
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setField(false);
+              rotate(boseong ? 180 : 0);
+              tilt(whole ? (boseong ? 36 : 24) : 39);
+              scale(1);
+            }}
+          >
+            앞
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setField(false);
+              rotate(boseong ? 0 : 180);
+              tilt(whole ? 34 : 40);
+              scale(1);
+            }}
+          >
+            뒤
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setField(false);
+              tilt(89);
+              scale(1);
+            }}
+          >
+            위
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              field ? fromField() : inspect(whole ? -1 : plan.place)
+            }
+          >
+            시점 초기화
+          </button>
+        </div>
+      )}
       {previewOnly ? (
         <p className={s.hint}>
           좌우로 끌어 화단을 돌리고, 위아래로 끌어 높이를 바꿔요.{" "}

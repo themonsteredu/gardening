@@ -1,3 +1,5 @@
+import { eyeLevelView } from "./school-walk";
+import { walkPose } from "./boseong-walk";
 import type { Plan, Point, Zone } from "./florist";
 import {
   intersectsBuilding,
@@ -59,6 +61,25 @@ export function boseongCutaway(view: OrbitCamera, name: Block) {
   );
 }
 
+// In a mixed batch, clipping the entire group would also remove trees and
+// buildings behind the garden. Only clear the strip in front of its near
+// edge, bounded on the left and right by the projected plot. Coordinates
+// are signed plane distances in the ground (XZ) frame.
+export function boseongSightline(view: OrbitCamera) {
+  if (view.editBed === undefined) return;
+  const a = (view.angle * Math.PI) / 180;
+  const x = Math.sin(a),
+    z = -Math.cos(a);
+  const bed = plots[view.editBed];
+  const depth = bed.map(([u, v]) => u * x + v * z);
+  const across = bed.map(([u, v]) => u * z - v * x);
+  return [
+    [-x, -z, Math.max(...depth) + 0.5],
+    [z, -x, -Math.max(...across) - 1],
+    [-z, x, Math.min(...across) - 1],
+  ] as const;
+}
+
 // Map a square to each slanted courtyard patch by bilinear interpolation.
 // Solving the same map in reverse preserves the submitted photo coordinates.
 function ground(site: number, u: number, v: number): XZ {
@@ -102,10 +123,7 @@ const skyline = [
   ),
 ];
 
-// Look around from a fixed point on the track. Yaw or pitch changes only
-// the look target, so a full turn returns to the same point at eye level.
-export const fieldAngle = 181;
-export const fieldPitch = -8;
+export { fieldAngle, fieldPitch } from "./boseong-walk";
 export function boseongFieldView(
   width: number,
   height: number,
@@ -113,6 +131,7 @@ export function boseongFieldView(
   pitch: number,
   zoom: number,
   perspective: boolean,
+  metres = 0,
 ): OrbitCamera {
   const orientation = { width, height, angle: normalizeAngle(angle) };
   // Orthographic canvas cannot look up from the ground. Use an elevated
@@ -128,19 +147,7 @@ export function boseongFieldView(
       scale: Math.min(width / 240, height / 125) * zoom,
     };
   }
-  const [ex, ez] = world(57, 11.5);
-  const distance = 132,
-    a = (angle * Math.PI) / 180,
-    e = (pitch * Math.PI) / 180;
-  return {
-    ...orientation,
-    distance,
-    elevation: pitch,
-    x: ex - distance * Math.cos(e) * Math.sin(a),
-    y: 5.15 - distance * Math.sin(e),
-    z: ez + distance * Math.cos(e) * Math.cos(a),
-    scale: Math.min(width / 225, height / 125) * zoom,
-  };
+  return eyeLevelView(width, height, angle, pitch, zoom, walkPose(metres));
 }
 
 export function boseongView(

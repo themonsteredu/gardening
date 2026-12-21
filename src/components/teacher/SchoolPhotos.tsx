@@ -9,6 +9,7 @@ type Props = {
   onChange: (photos: string[]) => void;
   onBusy: (processing: boolean) => void;
   disabled?: boolean;
+  localOnly?: boolean;
 };
 
 const formats = ["image/jpeg", "image/png", "image/webp"];
@@ -70,7 +71,13 @@ async function prepare(file: File) {
   }
 }
 
-export function SchoolPhotos({ photos, onChange, onBusy, disabled }: Props) {
+export function SchoolPhotos({
+  photos,
+  onChange,
+  onBusy,
+  disabled,
+  localOnly,
+}: Props) {
   const files = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
@@ -156,12 +163,34 @@ export function SchoolPhotos({ photos, onChange, onBusy, disabled }: Props) {
     setNotice("");
   }
 
+  function movePhoto(from: number, to: number) {
+    if (locked || from === to) return;
+    const next = [...photos];
+    const [photo] = next.splice(from, 1);
+    next.splice(to, 0, photo);
+    onChange(next);
+  }
+
   return (
     <section
       className={s.picker}
       aria-label="학교 사진 모음"
       aria-busy={!!progress}
     >
+      <div className={s.guide} id={tip}>
+        <strong>학교 사진은 4~6장을 추천해요</strong>
+        <ol aria-label="추천 촬영 구도">
+          <li>운동장 중앙에서 본관</li>
+          <li>운동장 왼쪽에서 본관</li>
+          <li>운동장 오른쪽에서 본관</li>
+          <li>꾸밀 화단과 주변 길</li>
+        </ol>
+        <div className={s.tip}>
+          뒤뜰이나 정문까지 보여 주려면 본관 뒤쪽과 정문 사진을 추가하세요.
+          이웃한 사진에는 같은 건물이나 나무가 보이게 찍고 학생 얼굴은 피해
+          주세요.
+        </div>
+      </div>
       <input
         hidden
         ref={files}
@@ -220,15 +249,9 @@ export function SchoolPhotos({ photos, onChange, onBusy, disabled }: Props) {
         </button>
         <span className={s.limit}>
           여기에 끌어 놓아도 돼요. <br />
-          JPG, PNG, WebP · 장당 16MB까지
+          JPG, PNG, WebP · 장당 16MB · 최대 {MAX_LAYOUT_PHOTOS}장
         </span>
-        <strong role="status">
-          {progress || photos.length + " / " + MAX_LAYOUT_PHOTOS + "장"}
-        </strong>
-      </div>
-      <div id={tip} className={s.tip}>
-        학교 전경과 화단을 여러 방향에서 찍어 주세요. 같은 건물이나 나무가 겹쳐
-        보이면 위치를 연결하기 쉬워요. 학생 얼굴은 피해 주세요.
+        <strong role="status">{progress || photos.length + "장 선택"}</strong>
       </div>
       {notice && (
         <div className={s.warning} role="alert">
@@ -237,9 +260,15 @@ export function SchoolPhotos({ photos, onChange, onBusy, disabled }: Props) {
       )}
       {!!photos.length && (
         <>
+          {photos.length > 1 && (
+            <div className={s.tip}>
+              사진 아래에서 순서를 바꿀 수 있어요. 운동장 전경을 첫 번째로 두면
+              다른 사진과 비교하기 좋아요.
+            </div>
+          )}
           <ol className={s.gallery}>
             {photos.map((url, i) => (
-              <li key={i}>
+              <li key={url}>
                 <button
                   type="button"
                   className={s.thumb}
@@ -254,10 +283,24 @@ export function SchoolPhotos({ photos, onChange, onBusy, disabled }: Props) {
                   <img alt="" src={url} />
                   <span>{i + 1}</span>
                 </button>
+                <span className={s.filename} title={names.get(url)}>
+                  {names.get(url) || "사진 " + (i + 1)}
+                </span>
                 <div className={s.caption}>
-                  <span title={names.get(url)}>
-                    {names.get(url) || "사진 " + (i + 1)}
-                  </span>
+                  {photos.length > 1 && (
+                    <select
+                      aria-label={i + 1 + "번 사진 순서"}
+                      value={i}
+                      disabled={locked}
+                      onChange={(e) => movePhoto(i, Number(e.target.value))}
+                    >
+                      {photos.map((_, order) => (
+                        <option value={order} key={order}>
+                          {order + 1}번째
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <button
                     type="button"
                     disabled={locked}
@@ -271,7 +314,11 @@ export function SchoolPhotos({ photos, onChange, onBusy, disabled }: Props) {
             ))}
           </ol>
           <div className={s.footer}>
-            <span>분석을 시작할 때 사진을 함께 전송해요.</span>
+            <span>
+              {localOnly
+                ? "사진은 이 기기에서만 사용해요."
+                : "분석을 시작할 때 사진을 함께 전송해요."}
+            </span>
             <button type="button" disabled={locked} onClick={() => remove()}>
               전체 삭제
             </button>

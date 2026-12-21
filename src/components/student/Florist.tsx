@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { boseongOrbit } from "@/lib/boseong-orbit";
 import { gardenSceneIndex, isGardenScene } from "@/lib/scene-packs";
+import { GardenFilm } from "./GardenFilm";
+import { teamFilmPlans } from "@/lib/garden-film-script";
 import { SurveyOrbit } from "./SurveyOrbit";
 import { SchoolMap } from "@/components/SchoolMap";
 import { zonePhoto, type SchoolLayout } from "@/lib/school-layout";
@@ -695,6 +697,7 @@ export default function Florist({
   );
   const room = useRoom(shared ? project.classCode : undefined, editKey);
   const [teamChoice, pickTeam] = useState<number>();
+  const [savedBed, markSaved] = useState<Plan>();
   const [locked, lock] = useState<{ team: number; zone: number }>();
   const mine = room.seats.find((v) => v.mine);
   // A reservation is immediate. Keep it pinned during the next room refresh,
@@ -705,7 +708,8 @@ export default function Florist({
     room.seats,
     team,
     shared,
-    interactive && (!practiceScenes || !!boseong),
+    (interactive || (step >= 2 && (tour || !!boseong))) &&
+      (!practiceScenes || !!boseong),
     key,
     d.place,
     boseong?.zones,
@@ -714,6 +718,11 @@ export default function Florist({
     () => otherBeds.map(({ plan }) => plan),
     [otherBeds],
   );
+  const filmPlans = shared
+    ? team === undefined
+      ? []
+      : teamFilmPlans(room.seats, team, d, taken)
+    : [d, ...otherPlans];
   const occupant = (zone: number) => teamMembers.find((v) => v.zone === zone);
   const needsTeam = shared && team === undefined;
   const selection = tour ? explore : (taken ?? explore);
@@ -795,6 +804,28 @@ export default function Florist({
     startWide(false);
     go(1);
     window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  async function shareBed() {
+    if (busy || team === undefined || taken !== d.place || !d.items.length)
+      return;
+    wait(true);
+    note("");
+    try {
+      await requestRoom({
+        code: project.classCode,
+        editKey,
+        nickname,
+        team,
+        zone: d.place,
+        plan: d,
+      });
+      markSaved(d);
+      room.reload();
+    } catch (e) {
+      note(e instanceof Error ? e.message : "모둠에 저장하지 못했어요.");
+    } finally {
+      wait(false);
+    }
   }
   async function proceed(target?: number, overview = false) {
     const nextPlace = step === 0 ? (target ?? selection) : d.place;
@@ -1504,7 +1535,9 @@ export default function Florist({
             ) : inOrbit ? (
               <OrbitEditor
                 fieldStart={
-                  practiceScenes && openOrbit && query.get("spot") === "field"
+                  (practiceScenes || (tour && !shared)) &&
+                  openOrbit &&
+                  query.get("spot") === "field"
                 }
                 ref={orbit}
                 boseong={boseong}
@@ -1697,6 +1730,43 @@ export default function Florist({
                   ))}
               </div>
             )}
+            {shared &&
+              step === 1 &&
+              team !== undefined &&
+              (tour || boseong || survey) && (
+                <div className={s.shareBed}>
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      !d.items.length ||
+                      taken !== d.place ||
+                      savedBed === d
+                    }
+                    onClick={() => void shareBed()}
+                  >
+                    {savedBed === d
+                      ? "모둠에 저장했어요"
+                      : "내 화단 모둠에 저장"}
+                  </button>
+                  <span role="status">
+                    {room.error ||
+                      "내 화단과 같은 모둠 친구들이 저장한 화단을 영상에 담아요."}
+                  </span>
+                </div>
+              )}
+            {step >= 1 &&
+              (tour || boseong || survey) &&
+              (!shared || team !== undefined) && (
+                <GardenFilm
+                  school={tour ? "봉선중학교" : project.schoolName}
+                  team={shared ? team : undefined}
+                  plans={filmPlans}
+                  zones={zones}
+                  rig={boseong}
+                  campus={tour || boseong ? undefined : survey}
+                />
+              )}
             {interactive && error && <p role="alert">{error}</p>}
             {editing && chosen && !isGravel(chosen.kind) && (
               <div

@@ -198,6 +198,12 @@ export function OrbitSurface({
   }, [renderer, items, editablePlace]);
   useEffect(() => {
     if (!renderer || !view.width || !view.height) return;
+    // Walking is already driven by the animation clock. Scheduling a second
+    // frame here can cancel the draw when the next pose arrives first.
+    if (view.fieldWalk) {
+      renderer.draw(view);
+      return;
+    }
     const id = requestAnimationFrame(() => renderer.draw(view));
     return () => cancelAnimationFrame(id);
   }, [renderer, view, loaded]);

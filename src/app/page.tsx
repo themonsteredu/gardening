@@ -33,6 +33,7 @@ export default function HomePage() {
               </Link>
             </div>
             <div style={{display:"flex",flexWrap:"wrap",columnGap:24,color:"#265643",fontWeight:600}}>
+              <Link href="/preview/team-garden" style={{display:"inline-flex",alignItems:"center",minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>정원 산책 · 모둠 영상 만들기　→</Link>
               <Link href="/student/bongsun-tour" style={{display:"inline-flex",alignItems:"center",minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>봉선중학교 360° 둘러보기　→</Link>
               <Link href="/preview/teams" style={{display:"inline-flex",alignItems:"center",minHeight:44,textDecoration:"underline",textUnderlineOffset:5}}>모둠별 정원 비교 예시　→</Link>
             </div>

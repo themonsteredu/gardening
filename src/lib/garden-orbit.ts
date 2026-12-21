@@ -32,6 +32,8 @@ export type OrbitCamera = {
   distance?: number;
   /** Only the focused bed may cut away foreground buildings. */
   editBed?: number;
+  /** Ground-level preview of the planted campus. */
+  fieldWalk?: boolean;
 };
 export const normalizeAngle = (angle: number) => ((angle % 360) + 360) % 360;
 export const viewForBed = (i: number) => (i === 2 ? 90 : i === 0 ? 0 : 180);

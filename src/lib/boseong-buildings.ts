@@ -31,7 +31,29 @@ const elevations = {
 const casing = { left: 608, right: 1382, top: 61, base: 396, jamb: 32 };
 const nameplate = { left: 1669, bottom: 397, depth: 1.35, top: 38.55 };
 const openings = [108, 250, 403];
-function southElevation(c: HTMLCanvasElement, wing: keyof typeof elevations) {
+// Unobstructed classroom panes in the bundled garden illustrations. Sample
+// inside each frame so no railing, second mullion or sloping sill is baked in.
+// The school geometry and sign stay independent of these material samples.
+const reflections = [
+  ["e", 631, 153, 25, 43],
+  ["e", 663, 154, 24, 41],
+  ["e", 695, 154, 24, 42],
+  ["e", 724, 152, 25, 44],
+  ["e", 344, 160, 19, 38],
+  ["e", 394, 158, 18, 39],
+  ["e", 628, 4, 24, 31],
+  ["e", 664, 4, 19, 31],
+  ["d", 1300, 137, 91, 99],
+  ["d", 1436, 120, 107, 117],
+  ["c", 759, 246, 33, 57],
+  ["c", 805, 249, 32, 51],
+] as const;
+
+function southElevation(
+  c: HTMLCanvasElement,
+  wing: keyof typeof elevations,
+  photos: Photos,
+) {
   const { width, centers } = elevations[wing];
   const east = wing === "east";
   c.width = width;
@@ -74,6 +96,23 @@ function southElevation(c: HTMLCanvasElement, wing: keyof typeof elevations) {
     }
   ctx.fillStyle = ctx.createPattern(brick, "repeat")!;
   ctx.fillRect(0, 0, width, 512);
+  const wall = photos.get("e");
+  if (wall?.naturalWidth) {
+    const course = document.createElement("canvas");
+    course.width = 384;
+    course.height = 84;
+    const surface = course.getContext("2d")!;
+    for (const flip of [-1, 1]) {
+      surface.setTransform(flip, 0, 0, 1, 192, 0);
+      surface.drawImage(wall, 345, 81, 227, 36, 0, 0, 192, 42);
+      surface.drawImage(wall, 351, 79, 224, 36, 0, 42, 192, 42);
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.52;
+    ctx.fillStyle = ctx.createPattern(course, "repeat")!;
+    ctx.fillRect(0, 0, width, 512);
+    ctx.restore();
+  }
   const shade = ctx.createLinearGradient(0, 0, 0, 512);
   shade.addColorStop(0, "#311e1e38");
   shade.addColorStop(0.04, "#ffe9cd0d");
@@ -134,29 +173,26 @@ function southElevation(c: HTMLCanvasElement, wing: keyof typeof elevations) {
       const gold = east && i < 2 && floor < 2;
       fill(gold ? "#54452d" : "#683f36", x - 5, y - 5, 126, 78);
       fill("#e4e6e3", x - 3, y - 2, 122, 72);
-      const view = ctx.createLinearGradient(x, y, x, y + 68);
-      const cool = noise() > 0.48;
-      view.addColorStop(0, cool ? "#516878" : "#697c86");
-      view.addColorStop(0.34, "#486070");
-      view.addColorStop(0.38, floor === 2 ? "#33414b" : "#72899f");
-      view.addColorStop(1, floor === 2 ? "#17222b" : "#455b6c");
-      fill(view, x, y, 116, 68);
+      const daylight = ctx.createLinearGradient(x, y, x, y + 68);
+      daylight.addColorStop(0, floor === 2 ? "#101b2485" : "#6f8fa9ad");
+      daylight.addColorStop(0.71, floor === 2 ? "#14222840" : "#8496a365");
+      daylight.addColorStop(1, "#14212d32");
+      fill("#435562", x, y, 116, 68);
+      const blind = floor === 2 || noise() < 0.35 ? 0 : noise() * 32;
+      const start = Math.floor(noise() * reflections.length);
       for (let k = 0; k < 4; k++) {
         const pane = x + k * 29;
-        fill(noise() > 0.56 ? "#cfd8d732" : "#0d17202e", pane, y, 28, 68);
-        if (noise() > 0.64) {
-          const stop = 8 + noise() * 26;
-          fill("#beb8a674", pane, y, 28, stop);
-          fill("#576268", pane, y + stop, 28, 2);
+        const [key, sx, sy, sw, sh] = reflections[(start + k) % reflections.length];
+        const source = photos.get(key);
+        if (source?.naturalWidth) {
+          ctx.drawImage(source, sx, sy, sw, sh, pane, y, 29, 68);
         }
-        if (noise() > 0.48) {
-          ctx.fillStyle = "#17262b99";
-          ctx.beginPath();
-          ctx.moveTo(pane, y + 68);
-          for (let t = 0; t <= 28; t += 2)
-            ctx.lineTo(pane + t, y + 64 - 9 * Math.sin(t / 9) - noise() * 5);
-          ctx.lineTo(pane + 28, y + 68);
-          ctx.fill();
+        fill(daylight, pane, y, 29, 68);
+        if (blind) {
+          const stop = blind + noise() * 5;
+          fill("#c6c2b258", pane, y + 23, 29, stop);
+          for (let offset = 1; offset < stop; offset += 2.5)
+            fill("#26343a55", pane, y + 23 + offset, 29, 0.8);
         }
         fill("#25323c98", pane + 1, y, 2, 68);
         fill("#ecf0ef", pane - 1, y, 2.3, 68);
@@ -167,6 +203,8 @@ function southElevation(c: HTMLCanvasElement, wing: keyof typeof elevations) {
       if (door) {
         fill("#d9d9d3", x + 72, y + 16, 48, 94);
         fill("#15202d", x + 75, y + 19, 42, 91);
+        if (wall?.naturalWidth)
+          ctx.drawImage(wall, 890, 154, 40, 77, x + 75, y + 19, 42, 91);
         fill("#67757a", x + 75, y + 24, 42, 2);
         fill("#c5b8aa", x + 78, y + 64, 2, 8);
       }
@@ -220,7 +258,7 @@ export function wallSheet(photos: Photos, face: Skin) {
   const gym = face === "gym" || face === "gymEnd";
   const c = document.createElement("canvas");
   if (face === "east" || face === "main") {
-    southElevation(c, face);
+    southElevation(c, face, photos);
     cache.set(face, c);
     sheets.set(photos, cache);
     return c;

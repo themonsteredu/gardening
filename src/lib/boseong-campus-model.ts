@@ -1,7 +1,7 @@
 import type { Group, Matrix4, Texture } from "three";
 import { addBoseongBuildings } from "./boseong-buildings";
 import { addFieldDetails } from "./boseong-field";
-import { markerFoot, plots, world, campusBorder } from "./boseong-layout";
+import { markerFoot, plots, world, campusBorder, contour, type XZ } from "./boseong-layout";
 import { boseongTrees, boseongGround, boseongSoil } from "./boseong-site";
 
 type Three = typeof import("three");
@@ -75,6 +75,53 @@ function texture(T: Three, source: HTMLCanvasElement | HTMLImageElement) {
   return map;
 }
 
+// At ground level the broad campus map only has a few pixels per metre.
+// Put the lawn rims and approach on their own repeating, world-scale UVs.
+function gardenSurfaces(T: Three, campus: Group, photos: Photos) {
+  function patch(
+    key: string, regions: XZ[][], tile: number, tint: number, y: number,
+  ) {
+    const image = photos.get(key);
+    if (!image?.naturalWidth) return;
+    const positions: number[] = [], uvs: number[] = [], triangles: number[] = [];
+    for (const points of regions) {
+      const offset = positions.length / 3;
+      const [[x0, z0], [x1, z1]] = points;
+      const angle = Math.atan2(z1 - z0, x1 - x0);
+      const c = Math.cos(angle) / tile, s = Math.sin(angle) / tile;
+      for (const [x, z] of points) {
+        positions.push(x, y, z);
+        uvs.push((x - x0) * c + (z - z0) * s, (x - x0) * s - (z - z0) * c);
+      }
+      for (let i = 2; i < points.length; i++)
+        triangles.push(offset, offset + i, offset + i - 1);
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new T.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(triangles);
+    const map = texture(T, image);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    const material = new T.MeshLambertMaterial({
+      map, color: tint, transparent: true,
+      opacity: key === "lawn" ? 0.56 : 0.74,
+    });
+    const mesh = new T.Mesh(geometry, material);
+    mesh.receiveShadow = true;
+    campus.add(mesh);
+  }
+  const borders = plots.map((plot) => plot.map(([x, z], i): XZ => {
+    const [u, v] = plot[(i + 2) % 4];
+    const length = Math.hypot(x - u, z - v);
+    return [x + 2.4 * (x - u) / length, z + 2.4 * (z - v) / length];
+  }));
+  patch("lawn", borders, 12, 0xb8e99a, 0.08);
+  patch("paving", [
+    contour([-1, -26.4], [16.2, -29.6], [17.1, -25.4], [-0.2, -22.2]),
+    contour([1.6, -30.5], [9.2, -31.9], [10, -28.4], [2.3, -27]),
+  ], 7.5, 0xfff7f0, 0.06);
+}
+
 function grounds(T: Three, campus: Group, photos: Photos) {
   const yard = new T.Mesh(
     new T.PlaneGeometry(1200, 1200),
@@ -84,6 +131,7 @@ function grounds(T: Three, campus: Group, photos: Photos) {
   yard.rotation.x = -Math.PI / 2;
   yard.position.set(300, 0, 300);
   campus.add(yard);
+  gardenSurfaces(T, campus, photos);
 
   // An individual editing layer clears just the requested patch, leaving the
   // whole-school landscape and the track intact.
@@ -476,12 +524,14 @@ function treeLine(T: Three, campus: Group, photos: Photos) {
           positions.length * planes,
         )
       : undefined;
+    // The crown is a top view. From below it would cut a flat disc
+    // across the branches when looking up from the running track.
     const top = new T.InstancedMesh(
       crown ? new T.PlaneGeometry() : new T.SphereGeometry(0.5, 8, 6),
       crown
         ? new T.MeshBasicMaterial({
             map: crown,
-            side: T.DoubleSide,
+            side: T.FrontSide,
             alphaTest: 0.32,
           })
         : new T.MeshLambertMaterial({ color: 0x577039 }),
@@ -508,8 +558,8 @@ function treeLine(T: Three, campus: Group, photos: Photos) {
         side.setColorAt(i * planes + j, color);
       }
       o.rotation.set(crown ? -Math.PI / 2 : 0, 0, angle);
-      o.position.set(x, h * 0.69, z);
-      o.scale.set(h * 0.84, h * 0.84, h * 0.64);
+      o.position.set(x, h * 0.64, z);
+      o.scale.set(h * 0.68, h * 0.68, h * 0.64);
       o.updateMatrix();
       top.setMatrixAt(i, o.matrix);
       top.setColorAt(i, color);
@@ -544,7 +594,7 @@ function treeLine(T: Three, campus: Group, photos: Photos) {
   // doors and the southeast driveway clear. Crop only dense foliage.
   const trims: Tree[] = [];
   for (const [e, s, count, dx, dz] of [
-    [1.5, -28.4, 6, 0.85, -0.16],
+    [-3.4, -27.5, 6, 0.85, -0.16],
     [14.3, -30.6, 9, 0.88, 0.1],
     [44.9, -27.1, 7, 0.78, 0.1],
     [51.9, -26, 5, 0.75, 0.09],
@@ -628,35 +678,64 @@ export function createBoseongCampus(T: Three, photos: Photos): Group {
   addSky(T, campus);
   neighbourhood(T, campus);
   grounds(T, campus, photos);
-  addFieldDetails(T, campus);
+  addFieldDetails(T, campus, photos);
   addBoseongBuildings(T, campus, photos);
   treeLine(T, campus, photos);
   return campus;
 }
 
-// A continuous overcast sky dome for low camera angles. A periodic field
-// keeps the texture seamless across the north/south meridian.
-function addSky(T: Three, campus: Group) {
-  const sky = surface(1024, 256);
+// The sky and distant tree line are illustrative. Sample a wrapped grid
+// along the azimuth, so a full turn has no visible start or end.
+export function addSky(T: Three, campus: Group) {
+  const sky = surface(2048, 512);
   const g = sky.getContext("2d")!;
-  const ramp = g.createLinearGradient(0, 0, 0, 256);
-  ramp.addColorStop(0, "#899fb4");
-  ramp.addColorStop(0.72, "#c3d0de");
-  ramp.addColorStop(1, "#e2e5e5");
+  const ramp = g.createLinearGradient(0, 0, 0, sky.height);
+  ramp.addColorStop(0, "#7493b3");
+  ramp.addColorStop(0.7, "#92afcb");
+  ramp.addColorStop(1, "#d0d9dc");
   g.fillStyle = ramp;
-  g.fillRect(0, 0, 1024, 256);
-  let n = 34871;
-  for (let i = 0; i < 6; i++) {
-    const layer = surface(16 << i, 8 << i);
-    const c = layer.getContext("2d")!;
-    for (let y = 0; y < layer.height; y++)
-      for (let x = 0; x < layer.width; x++) {
-        n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
-        c.fillStyle = "rgba(250,250,249," + n / 4294967296 + ")";
+  g.fillRect(0, 0, sky.width, sky.height);
+  let seed = 34871;
+  const random = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const clouds = surface(sky.width, sky.height);
+  const brush = clouds.getContext("2d")!;
+  for (let level = 0; level < 7; level++) {
+    const nx = 12 << level, ny = 5 << level;
+    const tile = surface(nx + 2, ny);
+    const c = tile.getContext("2d")!;
+    for (let y = 0; y < ny; y++) {
+      for (let x = 1; x <= nx; x++) {
+        const value = Math.floor(random() * 256);
+        c.fillStyle = `rgb(${value},${value},${value})`;
         c.fillRect(x, y, 1, 1);
       }
-    g.globalAlpha = 0.33 / (i + 1);
-    g.drawImage(layer, 0, 0, 1024, 256);
+    }
+    c.drawImage(tile, nx, 0, 1, ny, 0, 0, 1, ny);
+    c.drawImage(tile, 1, 0, 1, ny, nx + 1, 0, 1, ny);
+    brush.globalAlpha = 1 / (1 + level * 1.75);
+    const unit = sky.width / nx;
+    brush.drawImage(tile, -unit, 0, sky.width + 2 * unit, sky.height);
+  }
+  const pixels = brush.getImageData(0, 0, sky.width, sky.height);
+  const data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const tone = data[i];
+    data[i] = 218 + (tone - 100) * 0.45;
+    data[i + 1] = 222 + (tone - 100) * 0.4;
+    data[i + 2] = 228 + (tone - 100) * 0.34;
+    data[i + 3] = 2.8 * (tone - 75);
+  }
+  brush.putImageData(pixels, 0, 0);
+  g.drawImage(clouds, 0, 0);
+  for (let x = 0; x < sky.width; x++) {
+    const a = (x / sky.width) * 2 * Math.PI;
+    const rise = 29 + 10 * Math.cos(5 * a) + 4 * Math.sin(17 * a)
+      + 2 * Math.sin(31 * a) + random() * 3;
+    g.fillStyle = "#788d7e";
+    g.fillRect(x, sky.height - rise, 1, rise);
+    g.fillStyle = "#576e58";
+    g.fillRect(x, sky.height - rise * 0.74 - 3 * Math.sin(9 * a), 1, rise);
   }
   const map = texture(T, sky);
   map.wrapS = T.RepeatWrapping;
@@ -667,4 +746,5 @@ function addSky(T: Three, campus: Group) {
   dome.position.set(300, -2, 300);
   dome.renderOrder = -10;
   campus.add(dome);
+  return dome;
 }

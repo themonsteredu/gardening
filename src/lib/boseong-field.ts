@@ -1,4 +1,5 @@
 import type { Group, Matrix4, Vector3 } from "three";
+import { boseongTrack, trackDepth, trackWidth } from "./boseong-site";
 import {
   field,
   fieldAngle,
@@ -12,69 +13,33 @@ import {
 export function addFieldDetails(
   T: typeof import("three"),
   campus: Group,
+  photos: ReadonlyMap<string, HTMLImageElement>,
 ): void {
   const fixtures = new T.Group();
   fixtures.name = "field-fixtures";
   campus.add(fixtures);
 
-  // Match the canvas lap() exactly. The ground texture supplies the distant
-  // markings; this single mesh keeps them crisp at a pupil's eye level.
-  const paint: number[] = [],
-    triangles: number[] = [];
-  const halfWidth = 0.31 / 2;
-  // Each pair spans the width of a stroke, wound upward in the XZ plane.
-  function strip(
-    pairCount: number,
-    point: (i: number, side: number) => [number, number],
-  ) {
-    for (let i = 0; i < pairCount; i++) {
-      const k = paint.length / 3;
-      for (const side of [1, -1]) {
-        const [x, z] = point(i, side);
-        paint.push(x, 0.018, z);
-      }
-      if (i > 0) triangles.push(k - 2, k - 1, k, k, k - 1, k + 1);
-    }
-  }
-  const steps = 112;
-  for (let edge = 0; edge <= 4; edge++) {
-    const radius = 36.3 + edge * 3.2;
-    strip(2 * (steps + 1) + 1, (i, side) => {
-      // Include both ends of each semicircle. The two connecting quads
-      // span the full 64-unit straights, with no gaps at their tangents.
-      const n = i % (2 * (steps + 1));
-      const right = n <= steps;
-      const angle =
-        ((n % (steps + 1)) * Math.PI) / steps + (right ? -0.5 : 0.5) * Math.PI;
-      const r = radius + side * halfWidth;
-      return [(right ? 32 : -32) + Math.cos(angle) * r, Math.sin(angle) * r];
-    });
-  }
-  for (const x of [-26, 26]) {
-    for (const sign of [-1, 1]) {
-      strip(2, (i, side) => [
-        x + (i ? halfWidth : -halfWidth),
-        sign * 42.5 - side * 6.5,
-      ]);
-    }
-  }
-  const tracks = new T.BufferGeometry();
-  tracks.setAttribute("position", new T.Float32BufferAttribute(paint, 3));
-  tracks.setIndex(triangles);
-  const lines = new T.Mesh(
-    tracks,
-    new T.MeshBasicMaterial({
-      color: 0xfff9ec,
-      polygonOffset: true,
-      polygonOffsetFactor: -0.25,
-      polygonOffsetUnits: -1,
-    }),
-  );
-  const [centerX, centerZ] = fieldPoint(0, 0);
-  lines.position.set(centerX, 0, centerZ);
-  lines.rotation.y = -fieldAngle;
-  lines.name = "running-lanes";
-  fixtures.add(lines);
+  // A single convex mesh clips the high-resolution surface at the surveyed
+  // boundary. Invert the field rotation to match the 2D map exactly.
+  const [cx, cz] = fieldPoint(0, 0);
+  const cos = Math.cos(fieldAngle),
+    sin = Math.sin(fieldAngle);
+  const surface = new T.BufferGeometry();
+  const positions = field.flatMap(([x, z]) => [x, 0.12, z]);
+  const coords = field.flatMap(([x, z]) => [
+    0.5 + ((x - cx) * cos + (z - cz) * sin) / trackWidth,
+    0.5 - ((z - cz) * cos - (x - cx) * sin) / trackDepth,
+  ]);
+  surface.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  surface.setAttribute("uv", new T.Float32BufferAttribute(coords, 2));
+  surface.setIndex(field.slice(2).flatMap((_, i) => [0, i + 2, i + 1]));
+  const map = new T.CanvasTexture(boseongTrack(photos));
+  map.colorSpace = T.SRGBColorSpace;
+  map.anisotropy = 8;
+  const track = new T.Mesh(surface, new T.MeshBasicMaterial({ map }));
+  // Receive the same lighting and shadows as the surrounding courtyard.
+  track.name = "courtyard";
+  fixtures.add(track);
 
   const members: [Matrix4, number][] = [];
   const up = new T.Vector3(0, 1, 0);
