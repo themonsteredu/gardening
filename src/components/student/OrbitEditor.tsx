@@ -620,7 +620,7 @@ export function OrbitEditor({
   const hint = walking
     ? "장소를 누르면 그곳으로 이동해요. 산책 중 화면을 끌면 멈춰서 둘러볼 수 있어요."
     : field
-      ? "학교 3D 모형을 끌어 둘러보세요. 내 화단을 누르면 다시 심을 수 있어요."
+      ? "지금은 운동장 쪽에서 내려다보는 전경이에요. 영상을 만들면 학교 전경과 화단의 변화를 담아요. 눈높이 산책은 그래픽 가속이 필요해요."
       : rotateOnly
         ? "좌우로 끌어 돌리고 위아래로 끌어 높이를 바꿔요. 두 손가락으로 확대하거나 줄여요."
         : painting
@@ -666,9 +666,9 @@ export function OrbitEditor({
             >
               학교 전체
             </button>
-            {(boseong || perspective) && (
+            {(boseong || perspective || fieldStart) && (
               <button type="button" aria-pressed={field} onClick={fromField}>
-                운동장 시점
+                {perspective ? "운동장 시점" : "운동장 전경"}
               </button>
             )}
           </div>
@@ -867,7 +867,7 @@ export function OrbitEditor({
             ? walking
               ? (walk.here?.name ?? "산책로") +
                 (walk.before ? " · 심기 전" : "")
-              : "운동장 시점"
+              : "운동장 전경"
             : whole
               ? "학교 전체"
               : letters[previewOnly?.place ?? plan.place] +

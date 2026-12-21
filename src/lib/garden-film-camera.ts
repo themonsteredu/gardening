@@ -17,20 +17,40 @@ export function filmCamera(
   height: number,
   place: number,
   progress: number,
+  perspective = true,
 ): OrbitCamera {
   const t = Math.max(0, Math.min(1, progress));
   const ease = t * t * (3 - 2 * t);
   if (place === -2) {
     // The shorter middle-school opening ends at the main entrance.
     const route = rig ? boseongWalk : bongsunWalk;
+    const fieldView = rig ? boseongFieldView : bongsunFieldView;
+    // The canvas renderer uses parallel projection. Keep the field in frame
+    // with one slow overhead move instead of turning at each walking stop.
+    if (!perspective)
+      return fieldView(
+        width,
+        height,
+        route.fieldAngle - 14 * ease,
+        route.fieldPitch + 7 * ease,
+        0.95 + 0.16 * ease,
+        false,
+      );
     const metres = (rig ? route.walkLength : route.walkStops[2].at) * t;
     const { angle, pitch } = route.walkPose(metres);
-    const fieldView = rig ? boseongFieldView : bongsunFieldView;
     return fieldView(width, height, angle, pitch, 1, true, metres);
   }
   if (place === -1) {
     return rig
-      ? boseongView(width, height, 156 + 14 * ease, 34 + 7 * ease, 1, -1, true)
+      ? boseongView(
+          width,
+          height,
+          156 + 14 * ease,
+          34 + 7 * ease,
+          1,
+          -1,
+          perspective,
+        )
       : schoolView(
           width,
           height,
@@ -38,14 +58,15 @@ export function filmCamera(
           32 + 7 * ease,
           0.94,
           -1,
-          true,
+          perspective,
         );
   }
 
   // Aim at the physical plot when a teacher changes the order of the zones.
   const offset = 14 * ease - 7;
-  // The default gym angle straddles the main building cutaway threshold.
-  const heading = place === 1 ? 202 : bedAngle(place);
+  // Keep the entire move on one side of each building's cutaway threshold.
+  const heading =
+    place === 1 ? 202 : !perspective && place === 3 ? 156 : bedAngle(place);
   return rig
     ? boseongView(
         width,
@@ -54,7 +75,7 @@ export function filmCamera(
         rig.pitch(place),
         0.82,
         rig.sites[place],
-        true,
+        perspective,
       )
     : schoolView(
         width,
@@ -63,6 +84,6 @@ export function filmCamera(
         bedElevation(place),
         0.9,
         place,
-        true,
+        perspective,
       );
 }
