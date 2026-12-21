@@ -53,6 +53,86 @@ export function boseongSoil(photos: Photos) {
   return c.canvas;
 }
 
+// A single painted surface drives the canvas map and the ground-level view.
+// Ten pixels per scene unit give a lane stripe two texels before mipmapping.
+export const trackWidth = 192,
+  trackDepth = 128;
+const tracks = new WeakMap<Photos, HTMLCanvasElement>();
+export function boseongTrack(photos: Photos) {
+  const previous = tracks.get(photos);
+  if (previous) return previous;
+  const c = surface(trackWidth * 10, trackDepth * 10);
+  c.scale(10, 10);
+  c.translate(trackWidth / 2, trackDepth / 2);
+  const bounds = [
+    -trackWidth / 2,
+    -trackDepth / 2,
+    trackWidth,
+    trackDepth,
+  ] as const;
+  function lap(r: number) {
+    c.beginPath();
+    c.roundRect(-32 - r, -r, 64 + 2 * r, 2 * r, r);
+  }
+  function grain(id: string, span: number, opacity: number, rotation: number) {
+    const source = photos.get(id);
+    if (!source?.naturalWidth) return;
+    const pattern = c.createPattern(source, "repeat");
+    if (!pattern) return;
+    pattern.setTransform(
+      new DOMMatrix().rotate(rotation).scale(span / source.naturalWidth),
+    );
+    c.save();
+    c.globalAlpha = opacity;
+    c.fillStyle = pattern;
+    c.fillRect(...bounds);
+    c.restore();
+  }
+
+  c.fillStyle = "#418cc8";
+  c.fillRect(...bounds);
+  lap(49.1);
+  c.fillStyle = "#a43f3e";
+  c.fill();
+  // Slightly burnished lane centres follow both bends without a seam.
+  c.strokeStyle = "rgba(239,174,146,0.09)";
+  c.lineWidth = 1.85;
+  for (let i = 0; i < 4; i++) {
+    lap(37.9 + i * 3.2);
+    c.stroke();
+  }
+  lap(36.3);
+  c.fillStyle = "#e2c397";
+  c.fill();
+  c.save();
+  c.clip();
+  grain("sand", 82, 0.46, -13);
+  grain("sand", 43, 0.19, 76);
+  c.restore();
+
+  c.strokeStyle = "#f6f0e2";
+  c.lineWidth = 0.2;
+  for (let i = 0; i <= 4; i++) {
+    lap(36.3 + i * 3.2);
+    c.stroke();
+  }
+  for (const x of [-26, 26]) {
+    for (const sign of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(x, sign * 36.3);
+      c.lineTo(x, sign * 49.1);
+      c.stroke();
+    }
+  }
+  // Vary the brightness of the rubber and the paint together. The two
+  // scales keep the fine grain from repeating across a whole lane.
+  c.globalCompositeOperation = "overlay";
+  grain("concrete", 73, 0.39, 11);
+  grain("concrete", 27, 0.28, -32);
+  tracks.set(photos, c.canvas);
+  return c.canvas;
+}
+
 // The mature tree at the junction of the wings is visible in both aerials.
 // Further planting and colours suggest the existing green strips, not a tree census.
 export const boseongTrees: [number, number, number][] = [
@@ -252,8 +332,7 @@ export function boseongGround(photos: Photos) {
     return tile;
   }
   const concrete = pattern("concrete", 50),
-    paving = pattern("paving", 14),
-    sand = pattern("sand", 85);
+    paving = pattern("paving", 14);
   function cover(tex: CanvasPattern | null | undefined, opacity: number) {
     if (!tex) return;
     c.save();
@@ -485,45 +564,15 @@ export function boseongGround(photos: Photos) {
   c.save();
   path(field, true);
   c.clip();
-  c.fillStyle = "#438ac2";
-  c.fillRect(0, 0, 600, 600);
   c.translate(...fieldPoint(0, 0));
   c.rotate(fieldAngle);
-  function lap(r: number) {
-    c.beginPath();
-    c.roundRect(-32 - r, -r, 64 + 2 * r, r * 2, r);
-  }
-  lap(49.3);
-  c.fillStyle = "#a6423d";
-  c.fill();
-  lap(36);
-  c.fillStyle = "#d4b38d";
-  c.fill();
-  c.save();
-  c.clip();
-  if (sand) {
-    c.globalAlpha = 0.41;
-    c.fillStyle = sand;
-    c.fillRect(-100, -64, 200, 128);
-  }
-  c.restore();
-  c.lineCap = "butt";
-  c.strokeStyle = "rgba(255,245,221,0.70)";
-  c.lineWidth = 0.21;
-  for (let i = 0; i <= 4; i++) {
-    lap(36.3 + i * 3.2);
-    c.stroke();
-  }
-  for (const x of [-26, 26]) {
-    c.beginPath();
-    c.moveTo(x, 36);
-    c.lineTo(x, 49);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(-x, -36);
-    c.lineTo(-x, -49);
-    c.stroke();
-  }
+  c.drawImage(
+    boseongTrack(photos),
+    -trackWidth / 2,
+    -trackDepth / 2,
+    trackWidth,
+    trackDepth,
+  );
   c.restore();
   cover(concrete, 0.105);
   // Garden patches are part of bordering greenery. Bare soil only appears on

@@ -5,6 +5,7 @@ import {
   fieldPitch,
   boseongBeds,
   boseongOrbit,
+  boseongSightline,
   boseongView,
 } from "./boseong-orbit";
 import {
@@ -18,7 +19,9 @@ import {
 import { surveyDrop, surveyMove } from "./survey-orbit";
 import { projectOrbit } from "./garden-orbit";
 import { makeBoseongDraft } from "./scene-packs";
-import { plots, footprints, field, type XZ } from "./boseong-layout";
+import {
+  field, footprints, goalBases, markerFoot, plots, type XZ,
+} from "./boseong-layout";
 
 function garden(zone: Zone, place: number): Plan {
   const { x, y, w, h } = zone;
@@ -268,7 +271,41 @@ it("looks around from a fixed point on the track without moving the camera throu
   const projected = projectOrbit(start, schoolCorner[0], 0, schoolCorner[1]);
   expect(projected.x / start.width).toBeCloseTo(0.54, 1);
   expect(projected.y / start.height).toBeCloseTo(0.7, 1);
+  // A corner alone cannot constrain the camera's location. The near goal
+  // and the marker on the opposite side of the track have different depths.
+  const goal = goalBases[0].map(([x, z]) => projectOrbit(start, x, 0, z));
+  const midpoint = (goal[0].x + goal[1].x) / (2 * start.width);
+  expect(midpoint).toBeGreaterThan(0.37);
+  expect(midpoint).toBeLessThan(0.44);
+  const stone = projectOrbit(start, markerFoot[0], 0, markerFoot[1]);
+  expect(stone.x).toBeGreaterThan(projected.x);
+  expect(stone.x / start.width).toBeLessThan(0.63);
   const canvas = boseongFieldView(970, 510, fieldAngle, fieldPitch, 1, false);
   expect(canvas.distance).toBeUndefined();
   expect(canvas.elevation).toBeGreaterThan(0);
+});
+
+it("only clears scenery in front of the active bed at every heading", () => {
+  for (const [site, bed] of plots.entries()) {
+    for (let yaw = 0; yaw < 360; yaw += 15) {
+      const view = boseongView(960, 540, yaw, 17, 1, site, true);
+      const strip = boseongSightline(view)!;
+      const clipped = (x: number, z: number) =>
+        strip.every(([nx, nz, offset]) => nx * x + nz * z + offset < 0);
+      const a = (yaw * Math.PI) / 180;
+      const dx = 50 * Math.sin(a),
+        dz = -50 * Math.cos(a);
+      expect(clipped(view.x + dx, view.z + dz)).toBe(true);
+      expect(clipped(view.x - dx, view.z - dz)).toBe(false);
+      expect(clipped(view.x + dx + dz, view.z + dz - dx)).toBe(false);
+      for (const [x, z] of bed) expect(clipped(x, z)).toBe(false);
+      for (const elevation of [22, 24, 27, 29]) {
+        expect(boseongSightline({ ...view, elevation })).toEqual(strip);
+      }
+    }
+  }
+  const overview = boseongView(960, 540, 150, 36, 1, -1, true);
+  expect(boseongSightline(overview)).toBeUndefined();
+  const track = boseongFieldView(960, 540, fieldAngle, fieldPitch, 1, true);
+  expect(boseongSightline(track)).toBeUndefined();
 });

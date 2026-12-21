@@ -1349,3 +1349,16 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+
+.shareBed {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 8px 14px;
+  color: #375c4a;
+  font-size: 14px;
+}
+.shareBed button:disabled {
+  opacity: 0.7;
+}

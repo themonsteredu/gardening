@@ -1,6 +1,6 @@
 import * as T from "three";
-import { createBoseongCampus } from "./boseong-campus-model";
-import { boseongBeds, boseongCutaway } from "./boseong-orbit";
+import { addSky, createBoseongCampus } from "./boseong-campus-model";
+import { boseongBeds, boseongCutaway, boseongSightline } from "./boseong-orbit";
 import { plots, treeFoot, blockKeys } from "./boseong-layout";
 import { intersectsBuilding } from "./garden-orbit";
 import { createGardenCampus } from "./garden-campus-model";
@@ -72,9 +72,15 @@ export function createOrbitRenderer(
     photos,
   );
   const largeTree = campus.getObjectByName("bos-tree");
-  const innerTrees = campus.getObjectByName("bos-inner");
   const skyline = campus.getObjectByName("skyline") as
     T.Mesh<T.CylinderGeometry, T.MeshBasicMaterial> | undefined;
+  // A field-level camera can see above the Bongsun aerial reference's
+  // narrow rooftop strip. Fill that sky without stretching the rooftops.
+  const fieldSky = !boseong && skyline ? addSky(T, campus) : undefined;
+  if (fieldSky) {
+    fieldSky.position.set(186, -2, -50);
+    fieldSky.visible = false;
+  }
   const blocks = (["main", "annex", "gym", "link", "canopy"] as const).map(
     (name) => ({ name, group: campus.getObjectByName(name) }),
   );
@@ -84,15 +90,31 @@ export function createOrbitRenderer(
   const teachingPlots = boseong
     ? plots.map((_, i) => campus.getObjectByName("plot-" + i))
     : [];
-  const district = campus.getObjectByName("district");
   const plants = new T.Group();
   scene.add(campus, plants);
   const light = campusLight(renderer, scene, campus);
+  // Keep a fixed shader layout between the overview, field and bed views.
+  // Inactive planes point below the ground and never clip the campus.
+  const sightline = [new T.Plane(), new T.Plane(), new T.Plane()];
+  if (boseong) {
+    renderer.localClippingEnabled = true;
+    for (const name of ["district", "link", "bos-inner", "avenue"]) {
+      campus.getObjectByName(name)?.traverse((obj) => {
+        if (!(obj instanceof T.Mesh)) return;
+        obj.material.clippingPlanes = sightline;
+        obj.material.clipIntersection = true;
+      });
+    }
+  }
   const textures = new Map<number, T.Texture>();
   const shade = shadowTexture();
   const plane = new T.PlaneGeometry(1, 1);
   const pose = new T.Object3D();
   pose.rotation.x = -Math.PI / 2;
+  // The walking views show the lawn (y=.08) and open soil (y=.01).
+  // Keep the separate ground layers just above it, below the trunk pivot.
+  let walking = false;
+  const lawn = { gravel: 0.13, contact: 0.14, sun: 0.14, root: 0.15 };
 
   // Reuse the two sets of ground layers and sprites while editing. A separate
   // drawing order keeps just the student's work reachable behind school walls.
@@ -144,9 +166,10 @@ export function createOrbitRenderer(
         0,
         "YXZ",
       );
+      const elevation = walking ? lawn[layer] : isShadow ? 0.85 : 0.68;
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
-        pose.position.set(p.x, isShadow ? 0.85 : 0.68, p.z);
+        pose.position.set(p.x, elevation, p.z);
         if (layer === "sun") {
           const length =
             p.size * (isTree(p.kind) ? 0.79 : isStone(p.kind) ? 0.24 : 0.6);
@@ -195,9 +218,11 @@ export function createOrbitRenderer(
         }
         sprite.visible = true;
         sprite.material.map = map;
-        sprite.material.rotation = (-p.rotation * Math.PI) / 180;
+        // In a billboard a plan rotation would tip the trunk sideways.
+        sprite.material.rotation =
+          walking && isTree(p.kind) ? 0 : (-p.rotation * Math.PI) / 180;
         sprite.scale.setScalar(p.size);
-        sprite.position.set(p.x, 1.1, p.z);
+        sprite.position.set(p.x, walking ? lawn.root : 1.1, p.z);
         sprite.center.set(0.5, 1 - groundAnchor(p.kind));
         if (!projected.has(p.kind)) projected.set(p.kind, []);
         projected.get(p.kind)!.push(p);
@@ -224,13 +249,15 @@ export function createOrbitRenderer(
   }
   const backdrop = layers(false),
     foreground = layers(true);
+  let fixed: OrbitItem[] = [],
+    editable: OrbitItem[] = [];
   function setGarden(
     items: OrbitItem[],
     images: Map<number, HTMLImageElement>,
     editablePlace?: number,
   ) {
-    const fixed: OrbitItem[] = [],
-      editable: OrbitItem[] = [];
+    fixed = [];
+    editable = [];
     for (const item of items) {
       if (!textures.has(item.kind)) {
         const image = images.get(item.kind);
@@ -243,6 +270,18 @@ export function createOrbitRenderer(
     foreground(editable);
   }
   function draw(view: OrbitCamera) {
+    // Switching cameras does not change the submitted plan or load images.
+    // Reposition the existing instances only when entering or leaving the walk.
+    const fieldWalk = !!view.fieldWalk;
+    if (walking !== fieldWalk) {
+      walking = fieldWalk;
+      if (fieldSky && skyline) {
+        fieldSky.visible = walking;
+        skyline.scale.y = walking ? 0.28 : 1;
+      }
+      backdrop(fixed);
+      foreground(editable);
+    }
     const { width, height, angle, elevation, scale, x, y, z } = view;
     if (canvas.width !== width || canvas.height !== height)
       renderer.setSize(width, height, false);
@@ -263,10 +302,12 @@ export function createOrbitRenderer(
       teachingPlots.forEach((mesh, i) => {
         if (mesh) mesh.visible = view.editBed === i;
       });
-      const bridge = blocks[3].group;
-      if (bridge)
-        bridge.visible = view.editBed === undefined || view.elevation > 23;
-      if (district) district.visible = view.editBed === undefined;
+      const strip = boseongSightline(view);
+      sightline.forEach((plane, i) => {
+        if (!strip) return plane.setComponents(0, 1, 0, 100);
+        const [nx, nz, offset] = strip[i];
+        plane.setComponents(nx, 0, nz, offset);
+      });
     } else {
       for (const { name, group } of blocks)
         if (group) group.visible = !isCutaway(view, name);
@@ -282,8 +323,6 @@ export function createOrbitRenderer(
           11,
           41,
         ]);
-    if (innerTrees)
-      innerTrees.visible = view.editBed === undefined || elevation >= 28;
     // At steep elevations the horizon leaves the frame. Never show the
     // vertical panorama from overhead as a ring cutting through the town.
     if (skyline) {
