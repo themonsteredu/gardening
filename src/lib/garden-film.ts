@@ -7,6 +7,8 @@ import {
   WebMOutputFormat,
 } from "mediabunny";
 import { groundAsset } from "./campus-tour";
+import { drawBoseongFallback } from "./boseong-orbit-fallback";
+import { drawCampusFallback } from "./garden-orbit-fallback";
 import { mapGarden } from "./garden-orbit";
 import { filmCamera } from "./garden-film-camera";
 import {
@@ -35,8 +37,7 @@ async function makeSurface(
   }
   const objects = plans.flatMap(rig?.map ?? mapGarden);
   const images = new Map<number, HTMLImageElement>();
-  const [{ createOrbitRenderer }, photos] = await Promise.all([
-    import("./garden-webgl"),
+  const [photos] = await Promise.all([
     loadCampusPhotos(!!rig),
     Promise.all(
       [...new Set(objects.map((p) => p.kind))].map(async (kind) => {
@@ -55,12 +56,31 @@ async function makeSurface(
     antialias: true,
     powerPreference: "low-power",
   });
-  if (!gl)
-    throw Error(
-      "이 기기에서 3D 영상을 만들 수 없어요. 그래픽 가속이 켜진 브라우저에서 열어 주세요.",
-    );
+  if (!gl) {
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) throw Error("영상 화면을 준비하지 못했어요.");
+    const draw = rig ? drawBoseongFallback : drawCampusFallback;
+    return {
+      draw(place, t, before) {
+        const view = filmCamera(
+          rig,
+          canvas.width,
+          canvas.height,
+          place,
+          t,
+          false,
+        );
+        draw(ctx, view, before ? [] : objects, images, undefined, photos);
+      },
+      dispose() {
+        images.clear();
+      },
+    };
+  }
   const release = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
   try {
+    const { createOrbitRenderer } = await import("./garden-webgl");
+    signal.throwIfAborted();
     const renderer = createOrbitRenderer(canvas, gl, photos, !!rig);
     let hidden: boolean | undefined;
     return {

@@ -78,3 +78,29 @@ it("does not make the main building pop into view during the gym shot", () => {
     expect(isCutaway(view, "main")).toBe(true);
   }
 });
+
+it("frames both schools and the reassigned beds without perspective on canvas", () => {
+  for (const school of [rig, undefined]) {
+    for (const place of [-2, -1, 0, 1, 2, 3, 4, 5]) {
+      const start = filmCamera(school, 1280, 720, place, 0, false);
+      const end = filmCamera(school, 1280, 720, place, 1, false);
+      expect(end.angle).not.toBe(start.angle);
+      for (const view of [start, end]) {
+        expect(view.distance).toBeUndefined();
+        expect(view.fieldWalk).toBeFalsy();
+        expect(view.elevation).toBeGreaterThan(0);
+        expect(view.scale).toBeGreaterThan(0);
+        expect(view.editBed).toBe(
+          place < 0 ? undefined : (school?.sites[place] ?? place),
+        );
+      }
+    }
+  }
+});
+
+it("keeps the annex cutaway stable for bed D on canvas", () => {
+  const states = Array.from({ length: 21 }, (_, i) =>
+    isCutaway(filmCamera(undefined, 1280, 720, 3, i / 20, false), "annex"),
+  );
+  expect(new Set(states).size).toBe(1);
+});
