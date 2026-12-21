@@ -214,7 +214,7 @@ function SceneAlbum({ draft, active, select, disabled }: AlbumProps) {
       </div>
       <p className={s.legend}>
         {panorama
-          ? "학교 사진을 참고해 AI가 그린 360° 예상 풍경이에요. 실제 모습과 다를 수 있어요."
+          ? "공개 지도와 학교 설계안을 참고한 360° 모형이에요. 건물 외관과 수업용 화단은 실제 모습과 다를 수 있어요."
           : orbit
           ? "사진을 바탕으로 만든 입체 모형이에요. 좌우로 돌리고 위아래로 기울여 보세요."
           : ai

@@ -304,3 +304,50 @@
   pointer-events: none;
   user-select: none;
 }
+
+/* Keep north and east at the same scale on wide and narrow screens. */
+.map[data-boseong-plan="true"] .paper {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  background-color: #edf2e9;
+}
+.map[data-boseong-plan="true"] .board {
+  flex: none;
+  width: min(100%, clamp(305px, 49dvh, 470px));
+  aspect-ratio: 1;
+}
+.plan {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.map .credit {
+  display: inline-block;
+  color: #49645a;
+  font-size: 13px;
+  text-underline-offset: 2px;
+  text-decoration: underline;
+  margin-top: 5px;
+}
+.map[data-boseong-plan="true"] .list .site {
+  padding: 4px 6px;
+}
+.map[data-boseong-plan="true"] .list .site img {
+  height: 42px;
+  width: 44px;
+}
+@container (min-width: 540px) {
+  .map[data-boseong-plan="true"] .content {
+    grid-template-columns: minmax(0, 1fr) clamp(194px, 31cqw, 235px);
+  }
+  .map[data-boseong-plan="true"] .list {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: stretch;
+  }
+}

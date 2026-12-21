@@ -8,30 +8,98 @@ import {
 import { unproject } from "./garden-orbit-edit";
 import { projectOrbit } from "./garden-orbit";
 
-// Local coordinates for the six teaching spaces, estimated from the map
-// and shared reference photos. These are not measured school dimensions.
-export const boseongBeds = [
-  [173, 142, 257, 192],
-  [296, 169, 378, 211],
-  [264, 102, 342, 142],
-  [382, 100, 484, 140],
-  [463, 146, 525, 176],
-  [530, 123, 572, 161],
-] as const;
-export const boseongBlocks = {
-  main: [165, 38, 464, 90, 0, 38],
-  gym: [36, 35, 147, 110, 0, 34],
-} as const;
+import {
+  footprints,
+  heights,
+  plots,
+  boxOf,
+  campusBorder,
+  blockKeys,
+  type XZ,
+} from "./boseong-layout";
 
-export function boseongCutaway(
-  view: OrbitCamera,
-  block: keyof typeof boseongBlocks,
-) {
-  return (
-    view.editBed !== undefined &&
-    intersectsBuilding(view, boseongBeds[view.editBed], boseongBlocks[block])
+export const boseongBeds = plots.map(boxOf);
+type Block = keyof typeof footprints;
+
+// Project in the local axes of each building. Testing a large axis-aligned
+// bounding box would hide the angled east wing even in front of the school.
+const frames = Object.fromEntries(
+  blockKeys.map((name) => {
+    const corners = footprints[name];
+    const [[ax, az], [bx, bz]] = corners;
+    const angle = Math.atan2(bz - az, bx - ax);
+    const c = Math.cos(angle),
+      s = Math.sin(angle);
+    const local = ([x, z]: XZ): XZ => [x * c + z * s, z * c - x * s];
+    const block = [...boxOf(corners.map(local)), 0, heights[name]] as const;
+    return [
+      name,
+      { local, angle, block, areas: plots.map((ps) => boxOf(ps.map(local))) },
+    ];
+  }),
+) as Record<
+  Block,
+  {
+    local: (p: XZ) => XZ;
+    angle: number;
+    block: readonly [number, number, number, number, number, number];
+    areas: typeof boseongBeds;
+  }
+>;
+
+export function boseongCutaway(view: OrbitCamera, name: Block) {
+  if (view.editBed === undefined) return false;
+  const { local, angle, block, areas } = frames[name];
+  const [x, z] = local([view.x, view.z]);
+  return intersectsBuilding(
+    { ...view, x, z, angle: view.angle - (angle * 180) / Math.PI },
+    areas[view.editBed],
+    block,
   );
 }
+
+// Map a square to each slanted courtyard patch by bilinear interpolation.
+// Solving the same map in reverse preserves the submitted photo coordinates.
+function ground(site: number, u: number, v: number): XZ {
+  const [a, b, c, d] = plots[site];
+  const coord = (i: number) =>
+    (1 - v) * (a[i] + u * (b[i] - a[i])) + v * (d[i] + u * (c[i] - d[i]));
+  return [coord(0), coord(1)];
+}
+
+function parameter(site: number, x: number, z: number) {
+  const [a, b, c, d] = plots[site];
+  let u = 0.5,
+    v = 0.5;
+  for (let k = 0; k < 9; k++) {
+    const [px, pz] = ground(site, u, v);
+    const dx = x - px,
+      dz = z - pz;
+    if (Math.abs(dx) + Math.abs(dz) < 1e-10) break;
+    const ex = c[0] - d[0] - b[0] + a[0],
+      ez = c[1] - d[1] - b[1] + a[1];
+    const ux = b[0] - a[0] + v * ex,
+      uz = b[1] - a[1] + v * ez;
+    const vx = d[0] - a[0] + u * ex,
+      vz = d[1] - a[1] + u * ez;
+    const det = ux * vz - uz * vx;
+    if (Math.abs(det) < 1e-8) break;
+    u += (dx * vz - dz * vx) / det;
+    v += (dz * ux - dx * uz) / det;
+  }
+  return [u, v];
+}
+
+const scaleForPlot = plots.map(([a, b, c, d]) => {
+  const dist = (p: XZ, q: XZ) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  return Math.min(dist(a, b) + dist(d, c), dist(a, d) + dist(b, c)) * 0.5;
+});
+const skyline = [
+  ...campusBorder.map(([x, z]) => [x, 0, z]),
+  ...blockKeys.flatMap((name) =>
+    footprints[name].map(([x, z]) => [x, heights[name] + 3, z]),
+  ),
+];
 
 export function boseongView(
   w: number,
@@ -42,30 +110,47 @@ export function boseongView(
   focus: number,
   perspective: boolean,
 ): OrbitCamera {
-  const rad = (angle * Math.PI) / 180;
-  const tilt = (pitch * Math.PI) / 180;
   const whole = focus < 0;
-  const [l, t, r, b] = whole ? [0, 0, 600, 315] : boseongBeds[focus];
-  const c = Math.abs(Math.cos(rad)),
-    s = Math.abs(Math.sin(rad));
-  const width = (r - l) * c + (b - t) * s;
-  const depth = (r - l) * s + (b - t) * c;
-  const distance = whole ? 990 : Math.max(128, (r - l) * 2.4);
-  const scale = whole
-    ? Math.min(w / (width + 85), h / (depth * Math.sin(tilt) + 90))
-    : Math.min(w / (width + 24), h / (depth * Math.sin(tilt) + 32));
-  return {
+  const [x, z] = whole ? [300, 268] : ground(focus, 0.5, 0.5);
+  const view: OrbitCamera = {
     width: w,
     height: h,
     angle: normalizeAngle(angle),
     elevation: pitch,
-    x: (l + r) / 2,
-    z: (t + b) / 2,
-    y: whole ? 15 : 6,
-    scale: scale * zoom,
-    ...(perspective ? { distance } : {}),
+    x,
+    z,
+    y: whole ? 9 : 3.6,
+    scale: 1,
+    ...(perspective
+      ? { distance: whole ? 1260 : Math.max(86, scaleForPlot[focus] * 4.4) }
+      : {}),
     ...(whole ? {} : { editBed: focus }),
   };
+  const points = whole ? skyline : plots[focus].map(([x, z]) => [x, 1.1, z]);
+  if (whole) {
+    // Centre the uneven boundary in camera space, retaining the same lens
+    // depth. The southern gate no longer pushes the teaching area to one side.
+    const a = (view.angle * Math.PI) / 180,
+      e = (view.elevation * Math.PI) / 180;
+    const projected = points.map(([x, y, z]) => projectOrbit(view, x, y, z));
+    const xs = projected.map((p) => p.x),
+      ys = projected.map((p) => p.y);
+    const right = (Math.min(...xs) + Math.max(...xs) - w) / 2;
+    const down = (Math.min(...ys) + Math.max(...ys) - h) / 2;
+    view.x += -Math.cos(a) * right + Math.sin(a) * Math.sin(e) * down;
+    view.z += -Math.sin(a) * right - Math.cos(a) * Math.sin(e) * down;
+    view.y -= Math.cos(e) * down;
+  }
+  let sx = 0,
+    sy = 0;
+  for (const [x, y, z] of points) {
+    const p = projectOrbit(view, x, y, z);
+    sx = Math.max(sx, Math.abs(p.x - w / 2));
+    sy = Math.max(sy, Math.abs(p.y - h / 2));
+  }
+  const pad = whole ? 16 : 5;
+  view.scale = Math.min(w / (2 * (sx + pad)), h / (2 * (sy + pad))) * zoom;
+  return view;
 }
 
 // Match each point on a photo's convex soil outline to the edge of the
@@ -107,20 +192,21 @@ export function boseongOrbit(zones: Zone[], sites: number[]) {
   const transforms = zones.map(photoMapping);
   const bounds = sites.map((site) => boseongBeds[site]);
   const center = (place: number) => {
-    const [l, t, r, b] = bounds[place];
-    return { x: (l + r) / 2, z: (t + b) / 2 };
+    const [x, z] = ground(sites[place], 0.5, 0.5);
+    return { x, z };
   };
   const map = (plan: Plan): OrbitItem[] => {
-    const [l, t, r, b] = bounds[plan.place];
+    const site = sites[plan.place];
     return plan.items.map((item) => {
       const p = transforms[plan.place](item, false);
+      const [x, z] = ground(site, p.x, p.y);
       return {
         kind: item.kind,
         place: plan.place,
         rotation: item.rotation ?? 0,
-        x: l + (r - l) * p.x,
-        z: t + (b - t) * p.y,
-        size: item.size * Math.min(r - l, b - t),
+        x,
+        z,
+        size: item.size * scaleForPlot[site],
       };
     });
   };
@@ -134,21 +220,26 @@ export function boseongOrbit(zones: Zone[], sites: number[]) {
     const hit = unproject(view, p, 1.1);
     if (!hit) return null;
     const [l, t, r, b] = bounds[place];
-    const x = (hit.x - l) / (r - l),
-      y = (hit.z - t) / (b - t);
-    if (!constrain && (x < 0 || x > 1 || y < 0 || y > 1)) return null;
+    if (
+      !constrain &&
+      (hit.x < l - 1e-6 ||
+        hit.z < t - 1e-6 ||
+        hit.x > r + 1e-6 ||
+        hit.z > b + 1e-6)
+    )
+      return null;
+    const [x, y] = parameter(
+      sites[place],
+      Math.min(r, Math.max(l, hit.x)),
+      Math.min(b, Math.max(t, hit.z)),
+    );
+    if (!constrain && (x < -1e-6 || x > 1.000001 || y < -1e-6 || y > 1.000001))
+      return null;
     const clamp = (n: number) => Math.max(0, Math.min(1, n));
     return transforms[place]({ x: clamp(x), y: clamp(y) }, true);
   };
-  const outline = (view: OrbitCamera, place: number) => {
-    const [l, t, r, b] = bounds[place];
-    return [
-      [l, t],
-      [r, t],
-      [r, b],
-      [l, b],
-    ].map(([x, z]) => projectOrbit(view, x, 1.1, z));
-  };
+  const outline = (view: OrbitCamera, place: number) =>
+    plots[sites[place]].map(([x, z]) => projectOrbit(view, x, 1.1, z));
   return {
     zones,
     sites,
@@ -159,8 +250,8 @@ export function boseongOrbit(zones: Zone[], sites: number[]) {
     outline,
     names: zones.map((z) => z.name),
     angle: (i: number) =>
-      i < 0 ? 164 : [161, 202, 157, 198, 159, 211][sites[i]],
-    pitch: (i: number) => (i < 0 ? 48 : 34),
+      i < 0 ? 150 : [152, 194, 208, 173, 210, 167][sites[i]],
+    pitch: (i: number) => (i < 0 ? 36 : 33),
   };
 }
 export type BoseongOrbit = ReturnType<typeof boseongOrbit>;

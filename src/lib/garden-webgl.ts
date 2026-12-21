@@ -1,6 +1,7 @@
 import * as T from "three";
 import { createBoseongCampus } from "./boseong-campus-model";
 import { boseongBeds, boseongCutaway } from "./boseong-orbit";
+import { plots, treeFoot, blockKeys } from "./boseong-layout";
 import { intersectsBuilding } from "./garden-orbit";
 import { createGardenCampus } from "./garden-campus-model";
 import { groundAnchor } from "./campus-tour";
@@ -77,6 +78,13 @@ export function createOrbitRenderer(
   const blocks = (["main", "annex", "gym", "link", "canopy"] as const).map(
     (name) => ({ name, group: campus.getObjectByName(name) }),
   );
+  const fixedBlocks = boseong
+    ? blockKeys.map((name) => ({ name, group: campus.getObjectByName(name) }))
+    : [];
+  const teachingPlots = boseong
+    ? plots.map((_, i) => campus.getObjectByName("plot-" + i))
+    : [];
+  const district = campus.getObjectByName("district");
   const plants = new T.Group();
   scene.add(campus, plants);
   const light = campusLight(renderer, scene, campus);
@@ -249,20 +257,31 @@ export function createOrbitRenderer(
       y + distance * Math.sin(e),
       z - distance * Math.cos(e) * Math.cos(a),
     );
-    for (const { name, group } of blocks) {
-      if (!group) continue;
-      group.visible = boseong
-        ? !(name === "main" || name === "gym") || !boseongCutaway(view, name)
-        : !isCutaway(view, name);
+    if (boseong) {
+      for (const { name, group } of fixedBlocks)
+        if (group) group.visible = !boseongCutaway(view, name);
+      teachingPlots.forEach((mesh, i) => {
+        if (mesh) mesh.visible = view.editBed === i;
+      });
+      const bridge = blocks[3].group;
+      if (bridge)
+        bridge.visible = view.editBed === undefined || view.elevation > 23;
+      if (district) district.visible = view.editBed === undefined;
+    } else {
+      for (const { name, group } of blocks)
+        if (group) group.visible = !isCutaway(view, name);
     }
     if (largeTree)
       largeTree.visible =
         view.editBed === undefined ||
-        !intersectsBuilding(
-          view,
-          boseongBeds[view.editBed],
-          [148, 138, 172, 162, 0, 44],
-        );
+        !intersectsBuilding(view, boseongBeds[view.editBed], [
+          treeFoot[0] - 9,
+          treeFoot[1] - 9,
+          treeFoot[0] + 9,
+          treeFoot[1] + 9,
+          11,
+          41,
+        ]);
     if (innerTrees)
       innerTrees.visible = view.editBed === undefined || elevation >= 28;
     // At steep elevations the horizon leaves the frame. Never show the

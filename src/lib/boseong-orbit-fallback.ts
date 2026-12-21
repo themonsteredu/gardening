@@ -6,7 +6,16 @@ import {
   type OrbitCamera,
   type OrbitItem,
 } from "./garden-orbit";
-import { boseongBeds, boseongBlocks, boseongCutaway } from "./boseong-orbit";
+import { boseongBeds, boseongCutaway } from "./boseong-orbit";
+import {
+  blockKeys,
+  footprints,
+  heights,
+  plots,
+  markerFoot,
+  world,
+  type XZ,
+} from "./boseong-layout";
 import { boseongFacade } from "./boseong-campus-model";
 import { boseongGround, boseongSoil, boseongTrees } from "./boseong-site";
 
@@ -28,29 +37,6 @@ function prepare(photos: Photos) {
     c.drawImage(source, 0, 0, 320, 320);
     return c.canvas;
   });
-  // The surrounding foothills repeat only outside the teaching model.
-  const hills = surface(768, 768);
-  hills.fillStyle = "#576847";
-  hills.fillRect(0, 0, 768, 768);
-  const crown = treeImages[2] ?? treeImages[0];
-  let seed = 8602014;
-  const random = () =>
-    ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-  if (crown)
-    for (let i = 0; i < 1040; i++) {
-      const x = random() * 768,
-        z = random() * 768;
-      const size = 31 + 58 * random();
-      hills.save();
-      hills.translate(x, z);
-      hills.rotate(random() * 6.28);
-      hills.fillStyle = "#10281785";
-      hills.beginPath();
-      hills.arc(3, 6, size * 0.47, 0, 2 * Math.PI);
-      hills.fill();
-      hills.drawImage(crown, -size / 2, -size / 2, size, size);
-      hills.restore();
-    }
   const shade = surface(100, 100);
   const grad = shade.createRadialGradient(50, 50, 0, 50, 50, 50);
   grad.addColorStop(0, "#190e04a6");
@@ -87,7 +73,6 @@ function prepare(photos: Photos) {
   return {
     rock: rock.canvas,
     treeImages,
-    hills: hills.canvas,
     contact: shade.canvas,
     ground: boseongGround(photos),
     soil: boseongSoil(photos),
@@ -122,8 +107,16 @@ export function drawBoseongFallback(
     zy = sz.y - o.y;
   const up = project(0, 1, 0).y - o.y;
   const yaw = (view.angle * Math.PI) / 180;
-  const east = Math.sin(yaw) > 0,
-    north = Math.cos(yaw) > 0;
+  const vx = Math.sin(yaw),
+    vz = -Math.cos(yaw);
+  const depthAt = ([x, z]: XZ) => x * vx + z * vz;
+  const front = ([x, z]: XZ, [u, w]: XZ) => (w - z) * vx - (u - x) * vz;
+  const polygon = (points: XZ[]) => {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+    ctx.closePath();
+  };
   const ground = (h: number) =>
     ctx.setTransform(xx, xy, zx, zy, o.x, o.y + h * up);
   const fill = (
@@ -138,192 +131,284 @@ export function drawBoseongFallback(
   };
   ctx.save();
   ground(0);
-  const hills = ctx.createPattern(tex.hills, "repeat");
-  hills?.setTransform(new DOMMatrix().scale(0.5));
-  ctx.fillStyle = hills ?? "#788c57";
+  ctx.fillStyle = "#c2c5b9";
   const radius =
     Math.hypot(view.width, view.height) /
     view.scale /
     Math.max(0.1, Math.sin((view.elevation * Math.PI) / 180));
   ctx.fillRect(view.x - radius, view.z - radius, 2 * radius, 2 * radius);
-  ctx.drawImage(tex.ground, 0, 0, 600, 400);
+  ctx.drawImage(tex.ground, -300, -300, 1200, 1200);
 
-  // Preserve detail in the foreground, where the ground atlas alone would
-  // enlarge a single soil pixel to several screen pixels.
-  const soil = ctx.createPattern(tex.soil, "repeat");
-  soil?.setTransform(new DOMMatrix().scale(37 / tex.soil.width));
-  ground(0.4);
-  for (const [i, [l, t, r, b]] of boseongBeds.entries()) {
-    const w = r - l,
-      d = b - t;
-    ctx.fillStyle = soil ?? "#986748";
-    ctx.fillRect(l, t, w, d);
-    const edge = ctx.createLinearGradient(l, t, l, b);
-    edge.addColorStop(0, "#25180f76");
-    edge.addColorStop(0.09, "#25180f09");
-    edge.addColorStop(0.92, "#25180f00");
-    edge.addColorStop(1, "#25180f42");
-    ctx.fillStyle = edge;
-    ctx.fillRect(l, t, w, d);
-    if (i === 0) fill("#32251624", l, t, w, d);
-    if (i >= 4) {
-      for (let side = 0; side < 4; side++) {
-        const horizontal = side % 2 === 0;
-        const length = horizontal ? w + 2.6 : d;
-        const count = Math.ceil(length / 3.9);
-        for (let j = 0; j < count; j++) {
-          const shift = ((j + 0.5) * length) / count;
-          const x = horizontal
-            ? l - 1.3 + shift
-            : side === 1
-              ? r + 0.65
-              : l - 0.65;
-          const z = horizontal ? (side === 0 ? t - 0.65 : b + 0.65) : t + shift;
-          const variation = Math.sin((j * 31 + side * 81 + i * 27) * 5.71);
-          ctx.save();
-          ctx.translate(x, z);
-          ctx.rotate((horizontal ? 0 : Math.PI / 2) + variation * 0.21);
-          ctx.drawImage(tex.contact, -2.3, -1.2, 5.1, 3.4);
-          ctx.drawImage(tex.rock, -2, -1, 4.1, 1.96 + variation * 0.29);
-          ctx.restore();
-        }
-      }
+  // Only the active teaching site gets a cleared-soil overlay.
+  if (view.editBed !== undefined) {
+    const plot = plots[view.editBed];
+    const soil = ctx.createPattern(tex.soil, "repeat");
+    soil?.setTransform(new DOMMatrix().scale(23 / tex.soil.width));
+    ground(0.4);
+    polygon(plot);
+    ctx.fillStyle = soil ?? "#96694b";
+    ctx.fill();
+    ctx.lineWidth = 0.38;
+    ctx.strokeStyle = "#58442ea8";
+    ctx.stroke();
+    if (view.editBed === 0) {
+      ctx.fillStyle = "#32251624";
+      ctx.fill();
     }
   }
 
-  const blocks = (["gym", "main"] as const).filter(
-    (name) => !boseongCutaway(view, name),
-  );
+  // Both sets of school wings share the footprint and orientation of the
+  // WebGL model. Extrude the silhouette towards the southeast for shadows.
+  const blocks = blockKeys.filter((name) => !boseongCutaway(view, name));
+  ground(0.42);
+  ctx.save();
+  ctx.globalAlpha = 0.24;
+  ctx.fillStyle = "#131c2c";
+  ctx.beginPath();
   for (const name of blocks) {
-    const [l, t, r, b, , height] = boseongBlocks[name];
-    // The sun is fixed northwest of the classroom, as in campusLight.
+    const height = heights[name],
+      pts = footprints[name];
     const dx = (height * 220) / 360,
       dz = height / 2;
-    ctx.fillStyle = "#23252d52";
-    ctx.beginPath();
-    ctx.moveTo(l, t);
-    ctx.lineTo(r, t);
-    ctx.lineTo(r + dx, t + dz);
-    ctx.lineTo(r + dx, b + dz);
-    ctx.lineTo(l + dx, b + dz);
-    ctx.lineTo(l, b);
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i],
+        b = pts[(i + 1) % pts.length];
+      const shift = (b[1] - a[1]) * dx > (b[0] - a[0]) * dz;
+      const x = a[0] + (shift ? dx : 0),
+        z = a[1] + (shift ? dz : 0);
+      if (i === 0) ctx.moveTo(x, z);
+      else ctx.lineTo(x, z);
+      ctx.lineTo(b[0] + (shift ? dx : 0), b[1] + (shift ? dz : 0));
+    }
     ctx.closePath();
-    ctx.fill();
   }
+  ctx.fill();
+  ctx.restore();
 
-  function building(name: keyof typeof boseongBlocks) {
-    const [l, t, r, b, , height] = boseongBlocks[name];
-    const w = r - l,
-      d = b - t;
-    const gym = name === "gym";
-    const facade = tex[name];
-    for (const end of [false, true]) {
-      const horizontal = end ? zx : xx;
-      if (Math.abs(horizontal * up) < 0.00001) continue;
-      const a = project(end && east ? r : l, height, !end && !north ? b : t);
-      const length = end ? d : w;
-      ctx.setTransform(horizontal, end ? zy : xy, 0, -up, a.x, a.y);
-      if (horizontal < 0) {
-        ctx.translate(length, 0);
-        ctx.scale(-1, 1);
+  // Elevated walkways linking both annexes to the classroom block.
+  function covered(path: XZ[], height: number, width: number) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1],
+        b = path[i];
+      const count = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 11);
+      for (let j = 0; j <= count; j++) {
+        const t = j / count;
+        const x = a[0] + (b[0] - a[0]) * t,
+          z = a[1] + (b[1] - a[1]) * t;
+        const foot = project(x, 0, z),
+          top = project(x, height, z);
+        ctx.resetTransform();
+        fill("#8f887b", top.x, top.y, 0.65 * view.scale, foot.y - top.y);
       }
-      const repeats = !gym && !end ? 4 : 1;
-      for (let i = 0; i < repeats; i++) {
+    }
+    for (const h of [height - 0.7, height]) {
+      ground(h);
+      ctx.lineJoin = "round";
+      ctx.lineWidth = width;
+      ctx.strokeStyle = h === height ? "#ece8df" : "#918e82";
+      ctx.beginPath();
+      ctx.moveTo(...path[0]);
+      for (const p of path.slice(1)) ctx.lineTo(...p);
+      ctx.stroke();
+    }
+  }
+  covered(
+    [
+      world(-35, -63.9),
+      world(-36, -54),
+      world(-31, -48),
+      world(-22, -43),
+      world(-17, -41),
+    ],
+    11,
+    7.2,
+  );
+  covered(
+    [
+      world(-48, -19),
+      world(-41, -20),
+      world(-30, -20),
+      world(-20, -22),
+      world(-19, -27),
+    ],
+    10,
+    6.1,
+  );
+
+  function building(name: keyof typeof footprints) {
+    const corners = footprints[name];
+    const gym = name === "gym";
+    const height = heights[name];
+    const wallHeight = gym ? height - 6 : height;
+    const primary = name === "main" || name === "east";
+    const tint = primary ? "#69628c" : gym ? "#41688c" : "#a2a79d";
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i],
+        b = corners[(i + 1) % 4];
+      if (front(a, b) <= 0.0001) continue;
+      const length = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const left = project(b[0], wallHeight, b[1]),
+        right = project(a[0], wallHeight, a[1]);
+      ctx.setTransform(
+        (right.x - left.x) / length,
+        (right.y - left.y) / length,
+        0,
+        -up,
+        left.x,
+        left.y,
+      );
+      const facade = gym && i === 1 ? tex.gym : tex.main;
+      const repeats = gym ? 1 : Math.max(1, Math.round(length / 49));
+      for (let j = 0; j < repeats; j++)
         ctx.drawImage(
           facade,
-          (i * length) / repeats,
+          (j * length) / repeats,
           0,
           length / repeats + 0.03,
-          height,
+          wallHeight,
         );
-      }
-      const wall = ctx.createLinearGradient(0, 0, 0, height);
+      if (!primary && !gym) fill("#ded9c281", 0, 0, length, wallHeight);
+      const wall = ctx.createLinearGradient(0, 0, 0, wallHeight);
       wall.addColorStop(0, "#16161780");
       wall.addColorStop(0.08, "#16161700");
       wall.addColorStop(0.78, "#16161703");
       wall.addColorStop(1, "#16161760");
       ctx.fillStyle = wall;
-      ctx.fillRect(0, 0, length, height);
-      if (end ? east : !north) fill("#0e17252c", 0, 0, length, height);
-      if (!gym) {
-        fill("#31485d", 0, height * 0.694 - 1.1, length, 2.2);
-        const n = end ? 2 : 8;
-        for (let i = 0; i <= n; i++)
+      ctx.fillRect(0, 0, length, wallHeight);
+      if (i === 1 || i === 2) fill("#0e17252c", 0, 0, length, wallHeight);
+      if (primary) {
+        fill("#344962", 0, wallHeight * 0.67, length, 1.3);
+        for (let j = 0; j <= repeats * 3; j++)
           fill(
-            i % 2 ? "#c9c2b1" : "#31485d",
-            (i * length) / n - 0.42,
+            j % 3 ? "#bebfb9" : "#374762",
+            (j * length) / (repeats * 3) - 0.28,
             0,
-            0.84,
-            height,
+            0.56,
+            wallHeight,
           );
-        if (!end && !north) {
-          const door = length * 0.32;
-          fill("#354d55", door - 9, height - 10, 18, 10);
-          for (let i = -3; i <= 3; i++)
-            fill("#d4d1c6", door + i * 2.9, height - 10, 0.17, 10);
-          fill("#dcb463", length - 38, height - 13.5, 38, 3);
-          for (let i = 0; i < 27; i++)
-            fill("#977042", length - 37 + i * 1.4, height - 13.5, 0.11, 3);
+        if (i === 2 && name === "main") {
+          const door = length * 0.76;
+          fill("#2c4558", door - 9, wallHeight - 11, 18, 11);
+          for (let j = -3; j <= 3; j++)
+            fill("#dbd7ca", door + j * 2.6, wallHeight - 10, 0.21, 10);
+          fill("#e3e0d6", door - 13, wallHeight - 13, 26, 1.5);
         }
       }
-      fill(gym ? "#897a68" : "#46596c", 0, 0, length, 0.85);
-      fill("#d2cab8", 0, 0, length, 0.28);
-    }
-    if (!gym && !north) {
-      const door = l + w * 0.32;
-      ground(0.52);
-      fill("#c9c2b2", door - 12, b, 24, 4.4);
-      for (const offset of [-12, 12]) {
-        const a = project(door + offset, 0, b + 7);
-        ctx.setTransform(xx, xy, 0, up, a.x, a.y);
-        fill("#e8dfce", 0, 0, 0.82, 10.2);
+      if (gym && i % 2 === 0) {
+        polygon([
+          [0, 0],
+          [length / 2, -6],
+          [length, 0],
+        ]);
+        ctx.fillStyle = "#d0bea7";
+        ctx.fill();
       }
-      const a = project(r - 72, 0, b + 6);
-      ctx.setTransform(xx, xy, 0, up, a.x, a.y);
-      fill("#a49985", 0, 0, 72, 0.8);
-      for (let i = 0; i <= 72; i++) fill("#393637", i, 0.8, 0.13, 3.3);
-      for (const h of [1, 3.6, 4.1]) fill("#292426", 0, h, 72, 0.16);
-      ground(10.8);
-      fill("#31485d", door - 14.25, b, 28.5, 8.7);
-      fill("#647e92", door - 13.7, b + 0.6, 27.4, 7.5);
+      fill(tint, 0, -0.1, length, 1.35);
+      fill("#f5f3e8", 0, -0.12, length, 0.32);
     }
-    ground(height);
-    fill("#f0e5d4", l - 0.5, t - 0.5, w + 1, d + 1);
-    fill("#475c65", l, t, w, d);
-    fill(gym ? "#658383" : "#91a39d", l + 1, t + 1, w - 2, d - 2);
-    const concrete = photos.get("concrete");
-    if (concrete?.naturalWidth) {
-      ctx.globalAlpha = 0.34;
-      ctx.drawImage(concrete, l + 1, t + 1, w - 2, d - 2);
-      ctx.globalAlpha = 1;
-    }
+
     if (gym) {
-      const arch = ctx.createLinearGradient(l, t, l, b);
-      arch.addColorStop(0, "#141f2b40");
-      arch.addColorStop(0.36, "#fcffff3b");
-      arch.addColorStop(1, "#1a2d3d6a");
-      ctx.fillStyle = arch;
-      ctx.fillRect(l + 1, t + 1, w - 2, d - 2);
-      for (let i = l + 3; i < r - 1; i += 3.6)
-        fill("#25343641", i, t + 1, 0.2, d - 2);
+      // The gym ridge follows its long axis. Render the near slope last.
+      const mid = (a: XZ, b: XZ): XZ => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const ridgeA = mid(corners[0], corners[1]),
+        ridgeB = mid(corners[3], corners[2]);
+      const sides = [0, 1].sort(
+        (i, j) => depthAt(corners[i]) - depthAt(corners[j]),
+      );
+      for (const i of sides) {
+        const [x, z] = corners[i];
+        const a = project(x, wallHeight, z),
+          b = project(corners[3 - i][0], wallHeight, corners[3 - i][1]);
+        const c = project(ridgeA[0], height, ridgeA[1]);
+        const d = project(ridgeB[0], height, ridgeB[1]);
+        ctx.resetTransform();
+        polygon([
+          [a.x, a.y],
+          [b.x, b.y],
+          [d.x, d.y],
+          [c.x, c.y],
+        ]);
+        const metal = ctx.createLinearGradient(a.x, a.y, c.x, c.y);
+        metal.addColorStop(0, i ? "#466f9b" : "#5187b5");
+        metal.addColorStop(1, i ? "#7fb4dc" : "#91c7ec");
+        ctx.fillStyle = metal;
+        ctx.fill();
+        ctx.strokeStyle = "#c0def2";
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+        ctx.lineWidth = 0.35;
+        ctx.strokeStyle = "#2e537c80";
+        ctx.beginPath();
+        for (let j = 1; j < 36; j++) {
+          const t = j / 36;
+          ctx.moveTo(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+          ctx.lineTo(c.x + (d.x - c.x) * t, c.y + (d.y - c.y) * t);
+        }
+        ctx.stroke();
+      }
       return;
     }
-    fill("#2b414d60", l + 1, t + 1, w - 2, 1.5);
-    fill("#2b414d60", l + 1, t + 1, 1.5, d - 2);
-    fill("#cbcbbf", l + 10, t + 18, w - 20, 1);
-    for (const base of [l + 22, r - 45]) {
-      for (let i = 0; i < 4; i++) {
-        const x = base + 5.2 * i,
-          z = t + 19;
-        fill("#25373f80", x + 1.2, z + 1.3, 5, 8);
-        fill("#6c7976", x, z, 4.6, 7.8);
-        fill("#d6d7c9", x, z, 4.6, 6.6);
-        fill("#65726f", x + 0.6, z + 0.6, 3.4, 5.4);
+
+    ground(height);
+    polygon(corners);
+    ctx.fillStyle = primary ? "#aaaabc" : "#dfdcd1";
+    ctx.fill();
+    ctx.lineWidth = 0.92;
+    ctx.strokeStyle = "#eeeae1";
+    ctx.stroke();
+    ctx.save();
+    ctx.clip();
+    const [l, t] = corners[0],
+      [r, b] = corners[1];
+    const width = Math.hypot(r - l, b - t);
+    ctx.translate(l, t);
+    ctx.rotate(Math.atan2(b - t, r - l));
+    if (primary) {
+      // Photovoltaic panels in three rows on each of the angled wings.
+      const cols = name === "main" ? 14 : 18;
+      const tile = (width - 16) / cols;
+      for (let j = 0; j < 3; j++) {
+        const y = 7 + j * 10;
+        fill("#34405765", 9, y + 1.4, cols * tile, 9.8);
+        fill("#b3bcbc", 7.5, y - 0.5, cols * tile + 1, 9.8);
+        for (let k = 0; k < cols; k++) {
+          fill(
+            j === 0 ? "#243849" : "#324355",
+            8 + k * tile,
+            y,
+            tile - 0.22,
+            9.15,
+          );
+          fill("#859ea455", 8 + k * tile, y + 4.5, tile - 0.22, 0.2);
+        }
+      }
+      for (let j = 0; j < 3; j++) {
+        const x = width * 0.6 + j * 6;
+        fill("#22293777", x + 1, 4, 5, 5);
+        fill("#f5f5ef", x, 3, 5, 5);
+        fill("#8c989b", x + 0.5, 3.5, 4, 4);
+      }
+    } else {
+      for (let i = 3; i < width; i += 3.25) fill("#4e555833", i, 0, 0.14, 115);
+      fill("#fcfcf3", 1, 1, width - 2, 1);
+    }
+    ctx.restore();
+    if (name === "rear") {
+      const [x, z] = world(-33, -76);
+      ground(34);
+      fill("#f2f1ea", x - 14, z - 12.4, 28, 24.8);
+    }
+    if (name === "west") {
+      const [x, z] = world(-49, -17);
+      for (let h = 1; h <= height; h++) {
+        ground(h);
+        ctx.beginPath();
+        ctx.arc(x, z, 13, 0, 2 * Math.PI);
+        ctx.fillStyle =
+          h === height ? "#eeebe3" : h % 8 === 5 ? "#aca79e" : "#d1c6b5";
+        ctx.fill();
       }
     }
-    fill("#26353665", l + w * 0.5 - 8, t + 16, 27, 18);
-    fill("#dfdcc8", l + w * 0.5 - 13, t + 12, 26, 17);
-    fill("#667978", l + w * 0.5 - 12, t + 13, 24, 15);
   }
 
   type Actor = { x: number; z: number; depth: number; draw: () => void };
@@ -334,6 +419,16 @@ export function drawBoseongFallback(
   const [tree, pine, crown] = tex.treeImages;
   const bed =
     view.editBed === undefined ? undefined : boseongBeds[view.editBed];
+  const marker = project(markerFoot[0], 1.1, markerFoot[1]);
+  actors.push({
+    x: markerFoot[0],
+    z: markerFoot[1],
+    depth: marker.depth,
+    draw() {
+      ctx.setTransform(view.scale, 0, 0, view.scale, marker.x, marker.y);
+      ctx.drawImage(tex.rock, -4, -5, 8, 5);
+    },
+  });
   for (const [x, z, h] of boseongTrees) {
     const foot = project(x, 0, z),
       center = project(x, h * 0.64, z);
@@ -451,22 +546,35 @@ export function drawBoseongFallback(
     ctx.restore();
   }
 
-  // A wall may span hundreds of world units. Sorting by its centre would
-  // hide trees on the near side of a long wall, so partition by face first.
-  actors.sort((a, b) => a.depth - b.depth);
-  function drawBand(front: boolean) {
-    for (const a of actors) {
-      const block = a.x < 156 ? boseongBlocks.gym : boseongBlocks.main;
-      const [x0, z0, x1, z1] = block;
-      const inFront =
-        a.z < z0 ? north : a.z > z1 ? !north : a.x > (x0 + x1) / 2 === east;
-      if (inFront === front) a.draw();
-    }
+  // Sort by the face under the actor's screen column. A canopy immediately
+  // in front of a long angled wing must stay visible even when the far end
+  // of that same wing is closer to the eye than the trunk.
+  const depthOf = (name: keyof typeof footprints) =>
+    footprints[name].reduce((sum, p) => sum + depthAt(p), 0) / 4;
+  blocks.sort((a, b) => depthOf(a) - depthOf(b));
+  const bands = blocks.map(() => [] as Actor[]);
+  const near: Actor[] = [];
+  for (const actor of actors.sort((a, b) => a.depth - b.depth)) {
+    const x = project(actor.x, 0, actor.z).x;
+    const band = blocks.findIndex((name) => {
+      const corners = footprints[name];
+      return corners.some((a, i) => {
+        const b = corners[(i + 1) % 4];
+        if (front(a, b) <= 0.0001) return false;
+        const left = project(b[0], 0, b[1]),
+          right = project(a[0], 0, a[1]);
+        if (x < left.x || x > right.x) return false;
+        const t = (x - left.x) / (right.x - left.x);
+        return actor.depth < left.depth + (right.depth - left.depth) * t;
+      });
+    });
+    (bands[band] ?? near).push(actor);
   }
-  drawBand(false);
-  if (!east) blocks.reverse();
-  for (const name of blocks) building(name);
-  drawBand(true);
+  blocks.forEach((name, i) => {
+    for (const a of bands[i]) a.draw();
+    building(name);
+  });
+  for (const a of near) a.draw();
   // The editable layer always remains reachable, including against a tree.
   active.sort((a, b) => a.depth - b.depth);
   for (const a of active) a.draw();

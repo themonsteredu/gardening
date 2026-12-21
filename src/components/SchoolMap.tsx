@@ -3,6 +3,9 @@
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import type { SchoolLayout } from "@/lib/school-layout";
+import { isGardenScene } from "@/lib/scene-packs";
+import { campusBorder, field, footprints, treeFoot, type XZ } from "@/lib/boseong-layout";
+import { approach, publicWay, street } from "@/lib/boseong-site";
 import s from "./SchoolMap.module.css";
 
 type Props = {
@@ -35,7 +38,7 @@ function assigned(layout: SchoolLayout, i: number) {
 
 // Move crowded labels, never the underlying points. Leader lines retain the
 // true relative position even if two photos share the same estimated place.
-function positionLabels(layout: SchoolLayout, w: number, h: number) {
+function positionLabels(layout: SchoolLayout, w: number, h: number, keepLandmarks: boolean) {
   const used: Label[] = [];
   function label(x: number, y: number, width: number, height: number) {
     const cx = x * w,
@@ -70,6 +73,10 @@ function positionLabels(layout: SchoolLayout, w: number, h: number) {
     }
     return base;
   }
+  const namePlaces = () => layout.landmarks.map((l) =>
+    label(l.x, l.y, Math.min(108, 10 + l.name.length * 14), 23),
+  );
+  const fixed = keepLandmarks ? namePlaces() : undefined;
   const pins = layout.sites.map((site, i) => {
     const text = assigned(layout, i);
     return {
@@ -77,9 +84,7 @@ function positionLabels(layout: SchoolLayout, w: number, h: number) {
       text,
     };
   });
-  const captions = layout.landmarks.map((l) =>
-    label(l.x, l.y, Math.min(108, 10 + l.name.length * 14), 23),
-  );
+  const captions = fixed ?? namePlaces();
   return { pins, captions };
 }
 
@@ -89,6 +94,43 @@ const steps: Record<string, Point> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
 };
+
+const polygon = (positions: XZ[]) => positions.map(p => p.join(",")).join(" ");
+
+// The board and the pin layer use the same projected 600 × 600 square.
+function BoseongPlan() {
+  return (
+    <svg className={s.plan} viewBox="0 0 600 600" role="img"
+      aria-label="보성초등학교 배치도. 북쪽의 본관과 후관, 운동장 서쪽 체육관, 남동쪽 진입로">
+      <g strokeLinejoin="round">
+        <polyline points={polygon(street)} stroke="#fff" strokeWidth="18" fill="none" />
+        <polyline points={polygon(publicWay)} stroke="#fff" strokeWidth="18" fill="none" />
+        <polygon points={polygon(campusBorder)} fill="#b6ccb1" stroke="#7d9d80" strokeWidth="3" />
+        <path d="M91 94 L151 66 L303 78 L311 121 L524 141 L515 373
+          L372 544 L203 376 L195 190 L108 162 Z" fill="#f5f0e1" />
+        <path d="M118 176 L191 144 L196 198 L238 383 L135 282 Z M340 380 L478 347 L370 498 Z"
+          fill="#c5d8b5" />
+        <polyline points={polygon(approach)} stroke="#fff" strokeWidth="15" fill="none" />
+        <path d="M185 123 L519 123 M185 123 L92 140 M190 187 L139 223 L201 353"
+          fill="none" stroke="#fff" strokeWidth="15" strokeLinecap="round" />
+        <path d="M330 435 L465 408 L480 429 L354 462 Z" fill="#abbaaf" stroke="#fff" strokeWidth="2" />
+        <polygon points={polygon(field)} fill="#cc8166" stroke="#a7624c" strokeWidth="2" />
+        <g transform="translate(397.2 305.7) rotate(-10)">
+          <ellipse rx="72.3" ry="45.9" fill="#f2d5a5" stroke="#ffead1" strokeWidth="2" />
+        </g>
+        {Object.entries(footprints).map(([name, shape]) => (
+          <g key={name}>
+            <polygon points={polygon(shape)} transform="translate(0,5)" fill="#506f6940" />
+            <polygon points={polygon(shape)}
+              fill={name === "gym" ? "#8dbadd" : name === "main" || name === "east" ? "#819caa" : "#c2cfce"}
+              stroke="#48646c" strokeWidth="2.5" />
+          </g>
+        ))}
+        <circle cx={treeFoot[0]} cy={treeFoot[1]} r="19" fill="#538461" stroke="#447557" strokeWidth="2" />
+      </g>
+    </svg>
+  );
+}
 
 export function SchoolMap({
   layout,
@@ -121,8 +163,10 @@ export function SchoolMap({
   }, []);
 
   const mapImage = layout.mapPhoto === undefined ? undefined : layout.views[layout.mapPhoto]?.image;
+  const practiceMap = layout.mapPhoto === undefined && layout.northUp &&
+    layout.views.length === 6 && layout.views.every(v => isGardenScene(v.image));
   const { w, h } = size;
-  const { pins, captions } = positionLabels(layout, w, h);
+  const { pins, captions } = positionLabels(layout, w, h, practiceMap);
   const movable = !!onMove && !disabled;
   const selected = layout.sites[active];
 
@@ -170,10 +214,10 @@ export function SchoolMap({
   }
 
   return (
-    <section className={s.map} aria-label="학교 배치도">
+    <section className={s.map} data-boseong-plan={practiceMap} aria-label="학교 배치도">
       <div className={s.heading}>
         <strong>학교 배치도</strong>
-        <span>{mapImage ? "올린 지도 위에 예상 위치를 표시했어요." : "사진으로 추정한 위치와 크기예요."}</span>
+        <span>{practiceMap ? "A~F는 정원을 제안할 자리예요." : mapImage ? "올린 지도 위에 예상 위치를 표시했어요." : "사진으로 추정한 위치와 크기예요."}</span>
         {layout.northUp && <b>↑ 북쪽</b>}
       </div>
       <div className={s.content}>
@@ -193,7 +237,8 @@ export function SchoolMap({
               // eslint-disable-next-line @next/next/no-img-element
               <img className={s.baseMap} alt="등록한 학교 지도" src={mapImage} draggable={false} />
             )}
-            {!mapImage && layout.landmarks.map((l, i) => (
+            {practiceMap && <BoseongPlan />}
+            {!mapImage && !practiceMap && layout.landmarks.map((l, i) => (
               <span
                 key={i}
                 className={s.footprint}
@@ -327,6 +372,10 @@ export function SchoolMap({
           })}
         </div>
       </div>
+      {practiceMap && (
+        <a className={s.credit} href="https://www.openstreetmap.org/copyright"
+          target="_blank" rel="noopener noreferrer">© OpenStreetMap 기여자</a>
+      )}
       {movable && (
         <div className={s.hint} id={hint}>
           핀을 끌거나 장소를 고른 뒤 지도를 눌러 옮기세요. 핀에서 방향키로도

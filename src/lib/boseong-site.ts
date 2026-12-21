@@ -1,4 +1,13 @@
-import { boseongBeds } from "./boseong-orbit";
+import {
+  campusBorder,
+  contour,
+  field,
+  footprints,
+  plots,
+  treeFoot,
+  world,
+  type XZ,
+} from "./boseong-layout";
 
 type Photos = ReadonlyMap<string, HTMLImageElement>;
 
@@ -42,134 +51,453 @@ export function boseongSoil(photos: Photos) {
   return c.canvas;
 }
 
-// Site coordinates are shared by the geometry, canopy sprites and shadows.
+// The mature tree at the junction of the wings is visible in both aerials.
+// Further planting and colours suggest the existing green strips, not a tree census.
 export const boseongTrees: [number, number, number][] = [
-  [160, 150, 44],
-  [149, 181, 24],
-  [142, 207, 28],
-  [263, 193, 16],
-  [276, 197, 19],
-  [391, 184, 23],
-  [398, 197, 15],
-  [468, 67, 24],
-  [498, 92, 21],
-  [557, 86, 23],
+  [...treeFoot, 42],
+  ...(
+    [
+      [-4, -23, 4],
+      [16, -24, 4.3],
+      [19, -24, 3.6],
+      [47, -25, 4.4],
+      [53, -24, 4],
+      [72, 2, 7],
+      [68, -11, 5],
+      [-40, -23, 5],
+      [-40, -44, 6],
+      [-35, -48, 6],
+      [-40, -52, 5],
+      [-46, -53, 6],
+      [-56, -57, 5],
+      [4, -52, 4],
+      [7, -56, 5],
+      [16, -55, 5],
+      [33, -53, 4],
+      [43, -51, 4],
+      [56, -49, 4],
+      [71, -43, 5],
+      [71, -37, 5],
+      [71, -29, 4],
+      [-40, -5, 6],
+      [-38, 2, 5],
+      [-36, 5, 4],
+      [-32, -6, 4],
+      [-31, -11, 4],
+      [-19, 20, 4],
+      [-65, -59, 7],
+      [-73, -63, 9],
+      [-76, -55, 8],
+      [-72, -42, 8],
+      [-70, -34, 8],
+      [-66, -24, 8],
+      [-59, -12, 7],
+      [-54, -5, 7],
+      [-47, 4, 6],
+      [-45, 15, 4],
+      [-30, 27, 7],
+      [-22, 32, 5],
+      [-18, 39, 5],
+      [-12, 45, 4],
+      [-63, -75, 8],
+      [-55, -79, 10],
+      [-45, -81, 6],
+      [-23, -81, 6],
+      [0, -79, 5],
+      [9, 23, 3],
+      [17, 27, 3.5],
+      [49, 22, 3.7],
+      [56, 21, 4],
+      [61, 19, 4],
+      [75, 22, 5],
+      [10, 47, 5],
+      [25, 59, 5],
+      [32, 61, 5],
+      [42, 51, 4],
+      [84, 19, 4],
+      [91, 28, 5],
+      [-86, -48, 6],
+      [-89, -32, 7],
+      [-95, -21, 6],
+      [-83, 0, 6],
+      [-77, 8, 5],
+      [-56, 21, 6],
+      [-93, -61, 6],
+      [-87, -56, 5],
+      [-99, -22, 5],
+      [-96, -4, 4],
+      [-80, 8, 5],
+      [-61, -76, 4],
+      [-53, -84, 6],
+      [-42, -85, 7],
+      [-33, -86, 6],
+      [-28, -83, 5],
+      [13, -68, 6],
+      [20, -68, 4],
+      [29, -67, 5],
+      [33, -68, 6],
+      [43, -65, 5],
+      [57, -64, 5],
+      [68, -62, 5],
+      [82, -62, 5],
+      [115, -19, 6],
+      [118, -14, 6],
+      [119, -4, 4],
+      [120, 6, 4],
+      [124, 13, 5],
+      [128, 14, 7],
+      [137, 10, 6],
+      [157, -14, 5],
+      [158, -4, 8],
+      [150, 18, 6],
+      [78, 36, 4],
+      [60, 61, 5],
+      [67, 56, 6],
+      [39, 85, 5],
+      [34, 91, 5],
+      [-75, 32, 5],
+      [-69, 36, 5],
+      [-58, 40, 5],
+      [-51, 44, 5],
+    ] as [number, number, number][]
+  ).map(([x, z, h]): [number, number, number] => [...world(x, z), 3 * h]),
 ];
-for (let i = 0; i < 32; i++) {
-  const x = 25 + 17.8 * i;
-  boseongTrees.push([x, 13 + 4 * Math.sin(i), 18 + ((i * 7) % 12)]);
-  if (i < 26 || i > 28)
-    boseongTrees.push([x, 388 + 4 * Math.cos(i), 20 + ((i * 9) % 13)]);
-}
-for (let i = 0; i < 20; i++) {
-  const z = 33 + i * 17.5;
-  boseongTrees.push([15 + 3 * Math.cos(i), z, 15 + ((i * 5) % 12)]);
-  if (i < 4 || i > 10)
-    boseongTrees.push([588 + 3 * Math.sin(i), z, 17 + ((i * 8) % 13)]);
-}
-
+// Service drive and nearby streets follow OSM ways 536849483, 137171243,
+// 925542594, 536849491 and 137171307. Keep the shared 2D plan in the same frame.
+export const approach = contour(
+  [93.8, 55],
+  [95, 48],
+  [92, 40.5],
+  [68.4, 27.4],
+  [67, 23],
+  [59, 19.5],
+  [14, 27.2],
+  [2.8, 17.8],
+  [-5, -25.3],
+  [-30.5, -20.9],
+  [-36.6, -37.7],
+  [-38.4, -58.9],
+);
+export const street = contour(
+  [-115, -14],
+  [-110, -12],
+  [-97, 10],
+  [-89, 18.6],
+  [-34, 44.8],
+  [-26, 48.7],
+  [-18, 54.6],
+  [5.5, 79],
+  [25, 99],
+);
+export const publicWay = contour(
+  [-62, 196],
+  [-46, 159],
+  [-8, 141],
+  [25, 99],
+  [65, 49],
+  [70, 44],
+  [77, 46],
+  [94, 55],
+  [138, 79],
+  [203, 113],
+);
 const yards = new WeakMap<Photos, HTMLCanvasElement>();
 export function boseongGround(photos: Photos) {
-  const hit = yards.get(photos);
-  if (hit) return hit;
-  const c = surface(2400, 1600);
-  c.scale(4, 4);
-  function texture(name: string, fallback: string, span: number) {
-    const source = name === "soil" ? boseongSoil(photos) : photos.get(name);
-    if (!source?.width) return fallback;
+  const previous = yards.get(photos);
+  if (previous) return previous;
+  const c = surface(3000, 3000);
+  c.scale(2.5, 2.5);
+  c.translate(300, 300);
+  function path(points: XZ[], closed = false) {
+    c.beginPath();
+    for (const [i, [x, z]] of points.entries()) {
+      if (i) c.lineTo(x, z);
+      else c.moveTo(x, z);
+    }
+    if (closed) c.closePath();
+  }
+  function shape(points: XZ[], color: string, edge?: string, width = 1) {
+    path(points, true);
+    c.fillStyle = color;
+    c.fill();
+    if (edge) {
+      c.lineWidth = width;
+      c.strokeStyle = edge;
+      c.stroke();
+    }
+  }
+  function stroke(points: XZ[], color: string, width: number) {
+    path(points);
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke();
+  }
+  function pattern(id: string, span: number) {
+    const source = id === "soil" ? boseongSoil(photos) : photos.get(id);
+    if (!source?.width) return;
     const tile = c.createPattern(source, "repeat");
-    if (!tile) return fallback;
-    tile.setTransform(
+    tile?.setTransform(
       new DOMMatrix().scale(span / source.width, span / source.height),
     );
     return tile;
   }
-  function fill(
-    color: string | CanvasPattern,
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    alpha = 1,
-  ) {
-    c.globalAlpha = alpha;
-    c.fillStyle = color;
-    c.fillRect(x, z, w, d);
-    c.globalAlpha = 1;
-  }
-  const concrete = texture("concrete", "#959791", 53);
-  const paving = texture("paving", "#a69f92", 18);
-  const soil = texture("soil", "#986944", 37);
-  fill("#839751", 0, 0, 600, 400);
-  fill(concrete, 0, 0, 600, 400, 0.31);
-  // A quiet unmarked field and paved crosswalks linking the six planting sites.
-  fill("#cec9ba", 31, 28, 547, 341);
-  fill(paving, 31, 28, 547, 341, 0.5);
-  fill("#e8cfae", 42, 236, 390, 124);
-  fill(texture("sand", "#d4b596", 75), 42, 236, 390, 124, 0.29);
-  for (const [x, z, w, d] of [
-    [46, 122, 84, 95],
-    [449, 241, 111, 117],
-    [478, 35, 83, 60],
-  ]) {
-    fill("#e5d6bd", x - 1, z - 1, w + 2, d + 2);
-    fill("#809447", x, z, w, d);
-    fill(concrete, x, z, w, d, 0.31);
-  }
-  for (const [x, z, r, b] of boseongBeds) {
-    const w = r - x,
-      d = b - z;
-    fill("#37281357", x - 1.4, z - 1.4, w + 3.7, d + 3.6);
-    fill("#d8d5c9", x - 1.35, z - 1.35, w + 2.7, d + 2.7);
-    fill(concrete, x - 1.3, z - 1.3, w + 2.6, d + 2.6, 0.44);
-    for (let i = x; i < r; i += 4.6) {
-      fill("#36312c99", i, z - 1.3, 0.14, 1.3);
-      fill("#36312c99", i, b, 0.14, 1.3);
-    }
-    for (let i = z; i < b; i += 4.6) {
-      fill("#36312c99", x - 1.3, i, 1.3, 0.14);
-      fill("#36312c99", r, i, 1.3, 0.14);
-    }
-    fill(soil, x, z, w, d);
-    const shade = c.createLinearGradient(x, z, x, z + d);
-    shade.addColorStop(0, "#26170580");
-    shade.addColorStop(0.07, "#21130212");
-    shade.addColorStop(0.8, "#fff5ce0d");
-    shade.addColorStop(1, "#24140230");
-    c.fillStyle = shade;
-    c.fillRect(x, z, w, d);
-  }
-  for (const [x, z, h] of boseongTrees) {
+  const concrete = pattern("concrete", 50),
+    paving = pattern("paving", 14),
+    sand = pattern("sand", 85);
+  function cover(tex: CanvasPattern | null | undefined, opacity: number) {
+    if (!tex) return;
     c.save();
-    c.translate(x, z);
-    if (x > 31 && x < 578 && z > 28 && z < 369) {
-      const r = h * 0.18;
-      c.beginPath();
-      c.arc(0, 0, r, 0, Math.PI * 2);
-      c.fillStyle = soil;
-      c.fill();
-      c.strokeStyle = "#e4daca";
-      c.lineWidth = 0.65;
-      c.stroke();
-      c.beginPath();
-      c.arc(0, 0, r + 0.5, 0, Math.PI * 2);
-      c.strokeStyle = "#59473788";
-      c.lineWidth = 0.27;
-      c.stroke();
-    }
-    c.rotate(0.69);
-    c.scale(h, h);
-    fill("#20191457", 0, -0.025, 0.5, 0.05);
-    c.translate(0.48, 0);
-    c.scale(1, 0.82);
-    const shadow = c.createRadialGradient(0, 0, 0, 0, 0, 0.52);
-    shadow.addColorStop(0, "#1a1f12a1");
-    shadow.addColorStop(0.65, "#18241269");
-    shadow.addColorStop(1, "#18241200");
-    c.fillStyle = shadow;
-    c.fillRect(-0.53, -0.53, 1.06, 1.06);
+    c.globalAlpha = opacity;
+    c.fillStyle = tex;
+    c.fillRect(-300, -300, 1200, 1200);
     c.restore();
   }
+  c.fillStyle = "#b3b5aa";
+  c.fillRect(-300, -300, 1200, 1200);
+  cover(concrete, 0.23);
+  c.lineJoin = "round";
+  c.lineCap = "round";
+  const road = (p: XZ[], size: number) => {
+    stroke(p, "#e2d6bd", size + 6);
+    stroke(p, "#787a74", size);
+    c.setLineDash([6, 5]);
+    stroke(p, "#e7c981", 0.48);
+    c.setLineDash([]);
+  };
+  // West park and its walk, and the green courtyard east of the office.
+  shape(
+    contour(
+      [-98, -67],
+      [-78, -71],
+      [-69, -4],
+      [-23, 45],
+      [-84, 17],
+      [-97, 7],
+      [-109, -16],
+    ),
+    "#879360",
+    "#cec9b8",
+    2.7,
+  );
+  stroke(
+    contour([-93, -58], [-102, -20], [-89, 5], [-56, 22], [-38, 32]),
+    "#d3c6a4",
+    4,
+  );
+  shape(
+    contour([112, -27], [166, -27], [165, 36], [110, 31]),
+    "#909c6e",
+    "#d6d1c3",
+    4,
+  );
+  stroke(contour([106, 25], [134, 23], [145, 11], [144, -31]), "#d6d2bd", 12);
+  shape(
+    contour([-81, 73], [-43, 93], [-68, 143], [-143, 108], [-127, 62]),
+    "#839b74",
+    "#b9b7a2",
+    5,
+  );
+  road(street, 15);
+  road(publicWay, 16);
+  road(
+    contour(
+      [-155, 127],
+      [-115, -14],
+      [-102, -72],
+      [-86, -73],
+      [-75, -78],
+      [-52, -98],
+      [23, -124],
+      [162, -175],
+    ),
+    15,
+  );
+  road(contour([-197, 31], [-165, -70], [-102, -72]), 12);
+  road(
+    contour(
+      [23, -124],
+      [27, -98],
+      [32, -95],
+      [48, -95],
+      [68, -99],
+      [74, -97],
+      [100, -71],
+      [141, -69],
+      [175, -61],
+    ),
+    11,
+  );
+  road(
+    contour(
+      [-38, 155],
+      [-40, 146],
+      [-13, 101],
+      [-7, 86],
+      [-13, 70],
+      [-24, 61],
+      [-81, 41],
+    ),
+    9,
+  );
+  // Blend the neighbourhood into the distant neutral backdrop.
+  const fade = c.createRadialGradient(300, 300, 346, 300, 300, 598);
+  fade.addColorStop(0, "#c2c5b900");
+  fade.addColorStop(1, "#c2c5b9");
+  c.fillStyle = fade;
+  c.fillRect(-300, -300, 1200, 1200);
+  // The northern edge steps down towards the county offices.
+  shape(campusBorder, "#94a363", "#eee3ce", 3.6);
+  c.save();
+  path(campusBorder, true);
+  c.clip();
+  cover(concrete, 0.26);
+  shape(
+    contour(
+      [-79, -51],
+      [-56, -83],
+      [6, -82],
+      [9, -65],
+      [82, -56],
+      [78, 23],
+      [50, 46],
+      [18, 38],
+      [-27, -14],
+      [-48, -14],
+    ),
+    "#cec7b5",
+  );
+  cover(paving, 0.23);
+  shape(
+    contour(
+      [-60, -61],
+      [-9, -61],
+      [-3, -50],
+      [-32, -44],
+      [-40, -22],
+      [-49, -36],
+    ),
+    "#94a96a",
+    "#e8ddca",
+    1.1,
+  );
+  shape(
+    contour([-41, -21], [-29, -17], [-21, 15], [-40, 8], [-47, -4]),
+    "#94a166",
+    "#cdc5ac",
+    2,
+  );
+  shape(
+    contour(
+      [4, -59],
+      [77, -53],
+      [77, -44],
+      [69, -24],
+      [63, -25],
+      [62, -45],
+      [12, -49],
+    ),
+    "#91a168",
+  );
+  shape(
+    contour([63, -17], [78, -18], [78, 19], [66, 14]),
+    "#86985e",
+    "#dfd7c9",
+    1.2,
+  );
+  // Paths between the kindergarten, covered walks and rear classrooms.
+  for (const path of [
+    contour([-52, -64], [-57, -45], [-41, -21], [-27, -22]),
+    contour([-41, -52], [-22, -53], [1, -59], [8, -45]),
+    contour([-7, -51], [8, -55], [27, -52], [54, -49], [69, -47], [67, -28]),
+    contour([-39, -41], [-39, -27], [-29, -9], [-30, 1]),
+    contour([-68, -53], [-52, -60], [6, -60]),
+  ]) {
+    stroke(path, "#998e77", 6.7);
+    stroke(path, "#e6dac4", 6);
+  }
+  shape(contour([-20, 25], [76, 11], [80, 32], [30, 87], [-25, 34]), "#a19e93");
+  stroke(approach, "#e0d6c0", 17);
+  stroke(approach, "#a49e92", 13.5);
+  stroke(
+    contour([-3, -23], [12, -27], [61, -23], [64, 2], [68, 21]),
+    "#e6daca",
+    6.4,
+  );
+  shape(contour([-1, -23], [17, -26], [22, -13], [7, -9], [2, -10]), "#8c9f5f");
+  // Southeast parking and the slanted entrance drive.
+  const carpark = contour([10, 45], [55, 36], [60, 43], [18, 54]);
+  shape(carpark, "#88917e", "#d9d4bf", 1.3);
+  for (let i = 0; i < 14; i++) {
+    const x = 15 + 2.8 * i,
+      z = 44 - (x - 15) * 0.2;
+    stroke(contour([x, z], [x + 2, z + 7]), "#eee4d7", 0.34);
+  }
+  for (let i = 0; i < 7; i++) {
+    const a = 68 + i * 0.83;
+    stroke(
+      contour([a, 24.7 + i * 0.51], [a - 3.6, 30.6 + i * 0.51]),
+      "#eee7da",
+      1.55,
+    );
+  }
+  // Use the earlier aerial for the track outline. A more recent 10 m satellite
+  // composite distinguishes the ochre centre and red rim but not lane markings.
+  shape(field, "#9e989c", "#ebe3cb", 1.8);
+  c.save();
+  path(field, true);
+  c.clip();
+  c.translate(...world(32.4, 1.9));
+  c.rotate(-0.173);
+  c.fillStyle = "#b76550";
+  c.beginPath();
+  c.roundRect(-84, -55, 168, 110, [6, 6, 37, 37]);
+  c.fill();
+  c.beginPath();
+  c.ellipse(0, 0, 72.3, 45.9, 0, 0, 2 * Math.PI);
+  c.fillStyle = "#dfc297";
+  c.fill();
+  c.strokeStyle = "#d8af81";
+  c.lineWidth = 1.7;
+  c.stroke();
+  c.clip();
+  if (sand) {
+    c.globalAlpha = 0.43;
+    c.fillStyle = sand;
+    c.fillRect(-100, -70, 200, 140);
+  }
+  c.restore();
+  cover(concrete, 0.105);
+  // Garden patches are part of bordering greenery. Bare soil only appears on
+  // the working plot when its individual editor opens.
+  for (const ps of plots) {
+    c.save();
+    c.lineJoin = "round";
+    shape(ps, "#84964f", "#94a364", 5);
+    path(ps, true);
+    c.clip();
+    cover(concrete, 0.33);
+    c.restore();
+  }
+  for (const ps of Object.values(footprints)) {
+    c.save();
+    c.shadowColor = "#2b211c73";
+    c.shadowBlur = 18;
+    c.shadowOffsetX = 5;
+    c.shadowOffsetY = 6;
+    shape(ps, "#a79983", "#b6aa95", 2);
+    c.restore();
+  }
+  for (const [x, z, h] of boseongTrees) {
+    const g = c.createRadialGradient(x, z, 0, x, z, h * 0.56);
+    g.addColorStop(0, "#202617aa");
+    g.addColorStop(1, "#22241200");
+    c.fillStyle = g;
+    c.fillRect(x - h * 0.6, z - h * 0.6, h * 1.2, h * 1.2);
+  }
+  c.restore();
+  stroke([...campusBorder, campusBorder[0]], "#d2ccba", 1.65);
+  stroke(approach.slice(0, 5), "#ddd4bf", 16);
+  stroke(approach.slice(0, 5), "#888781", 12);
   yards.set(photos, c.canvas);
   return c.canvas;
 }

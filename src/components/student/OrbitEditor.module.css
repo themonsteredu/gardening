@@ -282,10 +282,9 @@
 
 .studio[data-boseong="true"] .camera {
   display: grid;
-  grid-template-columns: repeat(2, minmax(36px, 1fr)) minmax(78px, 2fr) repeat(
-      3,
-      minmax(35px, 1fr)
-    ) minmax(92px, 1.5fr);
+  grid-template-columns:
+    repeat(2, minmax(36px, 1fr)) minmax(78px, 2fr) repeat(3, minmax(35px, 1fr))
+    minmax(92px, 1.5fr);
   gap: 5px;
 }
 .studio[data-boseong="true"] .camera button {
@@ -334,4 +333,22 @@
 .studio:has([data-orbit-preview="true"]) p.hint {
   margin: 4px 0 0;
   font-size: 14px;
+}
+
+.studio .guide polygon[data-site="true"] {
+  fill: #a6d8763d;
+  stroke-width: 1.15;
+  stroke-dasharray: 3 3;
+}
+.studio .guide polygon[data-site="true"][data-current="true"] {
+  fill: #ffc75c66;
+}
+.studio .origin a {
+  color: #1b5d4d;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.studio[data-boseong="true"] .stage[data-rotate="true"] .pin {
+  pointer-events: none;
 }

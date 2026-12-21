@@ -1,4 +1,5 @@
 import { outlineZone } from "./florist";
+import { plots } from "./boseong-layout";
 import type { SchoolDraft } from "./school-draft";
 import type { SchoolLayout } from "./school-layout";
 
@@ -63,18 +64,25 @@ function build(draft: SchoolDraft, references: SchoolLayout["views"], ids: numbe
     if (!zone) throw new Error("화단 경계를 확인해 주세요. " + name);
     const index = views.length;
     views.push({image:paths[i],note:name+" · AI 예상 공간",groundLine:zone.y-.015});
-    sites.push({name,x,y,note,certainty:"estimated",
+    // A teacher's map has its own crop and orientation. The practice map
+    // uses north-up campus coordinates shared with the orbit editor.
+    const pin = ids.length
+      ? {x,y}
+      : {x:plots[i].reduce((sum,p) => sum+p[0],0)/(plots[i].length*600),
+         y:plots[i].reduce((sum,p) => sum+p[1],0)/(plots[i].length*600)};
+    sites.push({name,...pin,note,certainty:"estimated",
       photos:[index,...(ids.length ? photos.map(p=>ids[p]) : [])]});
     return zone;
   });
   const layout: SchoolLayout = {
-    views, sites, assignments:sites.map((_,i)=>i), northUp:false,
+    views, sites, assignments:sites.map((_,i)=>i), northUp:!ids.length,
     summary:"보성초 사진을 참고해 화단을 넓힌 AI 예상 공간이에요. 지도에서의 위치와 실제 모습은 다를 수 있어요.",
     ...(ids.length ? {mapPhoto:ids[2]} : {}),
     landmarks:ids.length ? [] : [
-      {name:"본관",kind:"building",x:.37,y:.12,w:.51,h:.15},
-      {name:"체육관",kind:"building",x:.09,y:.22,w:.21,h:.22},
-      {name:"운동장",kind:"field",x:.21,y:.55,w:.64,h:.34},
+      {name:"본관",kind:"building",x:.568,y:.301,w:.33,h:.07},
+      {name:"체육관",kind:"building",x:.423,y:.48,w:.105,h:.165},
+      {name:"운동장",kind:"field",x:.658,y:.512,w:.255,h:.16},
+      {name:"후관",kind:"building",x:.353,y:.156,w:.32,h:.05},
     ],
   };
   return {...draft,zones,zoneMode:"reference",satelliteNote:"",campus:{...draft.campus,layout}};

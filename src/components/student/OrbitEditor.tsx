@@ -16,6 +16,7 @@ import {
   frontElevation,
   schoolView,
 } from "@/lib/garden-photo-view";
+import { blockKeys } from "@/lib/boseong-layout";
 import {
   boseongView,
   boseongCutaway,
@@ -80,6 +81,7 @@ type Drag = {
   source: Plan;
   index: number;
   anchor?: Point;
+  pin?: number;
   stroke?: { last: Point; id: number };
 };
 const letters = "ABCDEF";
@@ -206,9 +208,7 @@ export function OrbitEditor({
         if (!whole) return false;
         if (boseong) {
           const camera = { ...view, editBed: boseong.sites[i] };
-          return (
-            boseongCutaway(camera, "main") || boseongCutaway(camera, "gym")
-          );
+          return blockKeys.some((name) => boseongCutaway(camera, name));
         }
         return (["main", "annex", "gym", "link", "canopy"] as const).some(
           (block) => isCutaway({ ...view, editBed: i }, block),
@@ -353,11 +353,15 @@ export function OrbitEditor({
     );
   }
   function down(e: PointerEvent<HTMLDivElement>) {
+    const pin =
+      boseong &&
+      (e.target as HTMLElement).closest<HTMLElement>("[data-campus-pin]");
     if (
       busy ||
       e.button > 0 ||
       pointers.current.size >= 2 ||
-      (!pointers.current.size &&
+      (!pin &&
+        !pointers.current.size &&
         (e.target as HTMLElement).closest("button, [data-size-controls]"))
     )
       return;
@@ -381,6 +385,10 @@ export function OrbitEditor({
       source,
     };
     gesture.current = g;
+    if (pin) {
+      g.pin = Number(pin.dataset.campusPin);
+      return;
+    }
     if (rotateOnly) return;
     if (painting) {
       if (erase || hidden[source.place] || !pointInBed(view, source.place, pt))
@@ -506,6 +514,10 @@ export function OrbitEditor({
     if (!g || g.id !== e.pointerId) return;
     gesture.current = null;
     preview(undefined);
+    if (g.pin !== undefined) {
+      if (ending && !g.moved && !busy && !rotateOnly) inspect(g.pin);
+      return;
+    }
     if (!ending || rotateOnly || busy) return;
     if (g.stroke || g.index >= 0) {
       if (g.stroke || g.moved || g.source.place !== plan.place)
@@ -642,11 +654,14 @@ export function OrbitEditor({
             data-planted={plan.items.length > 0}
           >
             {beds.map((_, i) =>
-              !hidden[i] && (i === plan.place || (whole && !shared)) ? (
+              !hidden[i] &&
+              (!whole || !boseong || showPins) &&
+              (i === plan.place || (whole && !shared)) ? (
                 <polygon
                   key={i}
                   data-bed={i}
                   data-current={i === plan.place}
+                  data-site={whole && !!boseong}
                   points={outline(view, i)
                     .map((p) => [p.x, p.y].join(","))
                     .join(" ")}
@@ -714,6 +729,7 @@ export function OrbitEditor({
             return (
               <button
                 className={s.pin}
+                data-campus-pin={boseong ? i : undefined}
                 key={i}
                 type="button"
                 aria-label={letters[i] + " " + n + " 확대"}
@@ -830,7 +846,7 @@ export function OrbitEditor({
           type="button"
           onClick={() => {
             rotate(boseong ? 180 : 0);
-            tilt(whole ? 24 : 39);
+            tilt(whole ? (boseong ? 36 : 24) : 39);
             scale(1);
           }}
         >
@@ -861,15 +877,41 @@ export function OrbitEditor({
       </div>
       {previewOnly ? (
         <p className={s.hint}>
-          좌우로 끌어 화단을 돌리고, 위아래로 끌어 높이를 바꿔요.
+          좌우로 끌어 화단을 돌리고, 위아래로 끌어 높이를 바꿔요.{" "}
+          <a
+            href="https://www.openstreetmap.org/copyright"
+            target="_blank"
+            rel="noreferrer"
+          >
+            © OpenStreetMap 기여자
+          </a>
         </p>
       ) : (
         <>
           <p className={s.hint}>{hint}</p>
           <small className={s.origin}>
-            {boseong
-              ? "학교 사진과 배치도를 참고한 3D예요. 건물과 화단의 위치는 실제와 다를 수 있어요."
-              : "학교 전경 사진을 참고한 3D입니다. 건물 뒤편과 주변 풍경은 추정한 모습이에요."}
+            {boseong ? (
+              <>
+                학교 배치를 참고한 모형이에요. A~F는 수업용 화단이에요.　
+                <a
+                  href="https://www.openstreetmap.org/way/491550810"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  지도 보기
+                </a>{" "}
+                ·{" "}
+                <a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  © OpenStreetMap 기여자
+                </a>
+              </>
+            ) : (
+              "학교 전경 사진을 참고한 3D입니다. 건물 뒤편과 주변 풍경은 추정한 모습이에요."
+            )}
           </small>
         </>
       )}
