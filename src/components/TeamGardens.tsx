@@ -13,7 +13,7 @@ import {
 } from "@/lib/campus-tour";
 import { moods, palette, quota, type Plan, type Seat } from "@/lib/florist";
 import { PlantedItems } from "./CampusWalk";
-import { PhotoReview, PhotoSphere } from "./PhotoSphere";
+import { BedItems, PhotoReview, PhotoSphere } from "./PhotoSphere";
 import { GardenOrbit } from "./GardenOrbit";
 import s from "./TeamGardens.module.css";
 
@@ -23,7 +23,7 @@ const groupName = (i: number) => `${i + 1}모둠`;
 const pct = (n: number) => n * 100 + "%";
 const hasGarden = (member?: Seat) => Boolean(member?.plan?.items.length);
 
-function Layer({ plan, custom }: { plan: Plan; custom: boolean }) {
+function Layer({ plan, custom, rooted }: { plan: Plan; custom: boolean; rooted?: boolean }) {
   const grounded = !custom && isGroundPlan(plan);
   const z = custom || grounded ? plan : tourZones[plan.place];
   // The photo editor uses the item's exact size. Undo the perspective factor
@@ -45,7 +45,7 @@ function Layer({ plan, custom }: { plan: Plan; custom: boolean }) {
         height: pct(z.h),
       }}
     >
-      <PlantedItems items={items} grounded={grounded} />
+      {rooted ? <BedItems items={plan.items} zone={plan} active={-1} /> : <PlantedItems items={items} grounded={grounded} />}
     </div>
   );
 }
@@ -282,7 +282,7 @@ export function TeamGardens({
                     src={custom ? customPhoto : sceneUrl(active)}
                     draggable={false}
                   />
-                  {member?.plan && <Layer plan={member.plan} custom={custom} />}
+                  {member?.plan && <Layer plan={member.plan} custom={custom} rooted={isGardenScene(customPhoto)} />}
                 </div>
                 {!planted && <span>{status}</span>}
               </div>
@@ -366,7 +366,7 @@ export function TeamGardens({
                     }
                   />
                   {overviewPlans.map(({ plan }) => (
-                    <Layer key={plan.place} custom plan={plan} />
+                    <Layer key={plan.place} custom plan={plan} rooted={isGardenScene(overviewPhoto)} />
                   ))}
                 </div>
               )}

@@ -51,14 +51,26 @@ export const plots = [
   contour([-35, 0], [-27.9, -1.5], [-26.2, 8], [-32, 9]),
   contour([-54, -41], [-47, -44], [-41, -31], [-48, -29]),
   contour([25, -30], [43, -28], [42.6, -23], [24, -21.5]),
-  contour([64.6, 7], [75, 10], [73, 18], [66, 16]),
+  contour([60.9, -22.4], [65.8, -22.7], [67.3, -16.1], [62.2, -15.2]),
   contour([24, 28.4], [42, 25.3], [40, 32.6], [27, 35]),
 ];
 export const treeFoot = world(0, -22.8);
-export const markerFoot = world(70.3, 8.5);
+export const markerFoot = world(63.3, -23.6);
 export const boxOf = (pts: XZ[]): [number, number, number, number] => {
   const x = pts.map((p) => p[0]),
     z = pts.map((p) => p[1]);
   return [Math.min(...x), Math.min(...z), Math.max(...x), Math.max(...z)];
 };
 export const blockKeys = Object.keys(footprints) as (keyof typeof footprints)[];
+
+// Track and goals use one local axis, following the field's long side.
+export const fieldAngle = -0.173;
+export const fieldPoint = (across: number, along: number) =>
+  world(
+    32.4 + across * Math.cos(fieldAngle) - along * Math.sin(fieldAngle),
+    1.9 + across * Math.sin(fieldAngle) + along * Math.cos(fieldAngle),
+  );
+export const goalBases: [XZ, XZ][] = [1, -1].map((sign) => [
+  fieldPoint(sign * 20.6, -2.2),
+  fieldPoint(sign * 20.6, 2.2),
+]);

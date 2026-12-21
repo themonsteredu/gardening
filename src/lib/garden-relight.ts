@@ -13,6 +13,62 @@ type Layout = {
 
 const byte = (value: number) => Math.min(255, Math.max(0, Math.round(value)));
 
+// The photo editor stores coordinates in the local bed. Tree roots stay there
+// but their crowns can cross any edge, including the upper edge of the bed.
+// Use a separate render plan; classroom data always stays in local coordinates.
+export function onFullPhoto(plan: Plan, width: number, height: number): Plan {
+  const factor =
+    Math.min(plan.w * width, plan.h * height) / Math.min(width, height);
+  return {
+    ...plan,
+    x: 0,
+    y: 0,
+    w: 1,
+    h: 1,
+    items: plan.items.map((item) => ({
+      ...item,
+      x: plan.x + item.x * plan.w,
+      y: plan.y + item.y * plan.h,
+      size: item.size * factor,
+    })),
+  };
+}
+
+// Sharp requires each layer to fit on the base image. Clip AFTER rotating
+// about the chosen anchor; fitting a large sprite again would move its base.
+// The optional soil mask is only for non-tree materials in a full photo.
+export function photoLayer(
+  icon: { data: Buffer; info: { width: number; height: number } },
+  x: number,
+  y: number,
+  frameWidth: number,
+  frameHeight: number,
+  soil?: Buffer,
+) {
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  const width = Math.min(frameWidth, x + icon.info.width) - left;
+  const height = Math.min(frameHeight, y + icon.info.height) - top;
+  if (width <= 0 || height <= 0) return;
+  const raw = { width, height, channels: 4 as const };
+  if (!soil && width === icon.info.width && height === icon.info.height)
+    return { input: icon.data, raw, left, top };
+  const input = Buffer.alloc(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const src = ((top - y + row) * icon.info.width + left - x) * 4;
+    const dst = row * width * 4;
+    icon.data.copy(input, dst, src, src + width * 4);
+    if (soil) {
+      const start = (top + row) * frameWidth + left;
+      for (let j = 0; j < width; j++) {
+        const a = dst + j * 4 + 3;
+        input[a] = Math.round((input[a] * soil[start + j]) / 255);
+      }
+    }
+  }
+  return { input, raw, left, top };
+}
+
 // Each object casts its own small soft shadow. Do not let the generator
 // invent a new trunk, ground cover or a line of boulders in this space.
 export function prepareLayout(
@@ -24,6 +80,7 @@ export function prepareLayout(
   tour: boolean,
   ground: boolean,
   bed?: Buffer,
+  rootedPhoto = false,
 ): Layout {
   const contact = Buffer.alloc(width * height);
   for (const t of plan.items) {
@@ -32,7 +89,10 @@ export function prepareLayout(
       ? groundSize(t) * height
       : (tour ? itemScale(t) : t.size) * Math.min(width, height);
     const theta = ((t.rotation ?? 0) * Math.PI) / 180;
-    const offset = ground ? 0 : (groundAnchor(t.kind) - 0.5) * size;
+    const offset =
+      ground || (rootedPhoto && isTree(t.kind))
+        ? 0
+        : (groundAnchor(t.kind) - 0.5) * size;
     const cx = t.x * width - Math.sin(theta) * offset;
     const cy = t.y * height + Math.cos(theta) * offset;
     const rx = Math.max(1, size * (isTree(t.kind) ? 0.2 : 0.38));
@@ -60,9 +120,12 @@ export function prepareLayout(
   const rgb = Buffer.from(background);
   for (let i = 0; i < coverage.length; i++) {
     const a = marks[i * 4 + 3] / 255;
-    const shadow = contact[i] / 255;
+    // In a rooted photo, non-tree layers were already masked individually.
+    // Keep shadows on the soil without clipping tree silhouettes a second time.
+    const mask = bed ? bed[i] / 255 : 1;
+    const shadow = (contact[i] / 255) * (rootedPhoto ? mask : 1);
     if (!a && !shadow) continue;
-    const clip = bed ? bed[i] / 255 : 1;
+    const clip = rootedPhoto ? 1 : mask;
     coverage[i] = byte(255 * clip * Math.max(a, shadow));
     for (let c = 0; c < 3; c++) {
       const p = i * 3 + c;

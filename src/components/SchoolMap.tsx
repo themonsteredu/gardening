@@ -114,9 +114,10 @@ function BoseongPlan() {
         <path d="M185 123 L519 123 M185 123 L92 140 M190 187 L139 223 L201 353"
           fill="none" stroke="#fff" strokeWidth="15" strokeLinecap="round" />
         <path d="M330 435 L465 408 L480 429 L354 462 Z" fill="#abbaaf" stroke="#fff" strokeWidth="2" />
-        <polygon points={polygon(field)} fill="#cc8166" stroke="#a7624c" strokeWidth="2" />
+        <polygon points={polygon(field)} fill="#6d9ebf" stroke="#7295a6" strokeWidth="2" />
         <g transform="translate(397.2 305.7) rotate(-10)">
-          <ellipse rx="72.3" ry="45.9" fill="#f2d5a5" stroke="#ffead1" strokeWidth="2" />
+          <rect x="-81" y="-49" width="162" height="98" rx="49" fill="#ba5d51" />
+          <rect x="-68" y="-36" width="136" height="72" rx="36" fill="#f2d5a5" stroke="#ffead1" strokeWidth="1.2" />
         </g>
         {Object.entries(footprints).map(([name, shape]) => (
           <g key={name}>

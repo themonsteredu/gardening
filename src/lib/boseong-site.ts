@@ -2,6 +2,8 @@ import {
   campusBorder,
   contour,
   field,
+  fieldPoint,
+  fieldAngle,
   footprints,
   plots,
   treeFoot,
@@ -60,10 +62,10 @@ export const boseongTrees: [number, number, number][] = [
       [-4, -23, 4],
       [16, -24, 4.3],
       [19, -24, 3.6],
-      [47, -25, 4.4],
-      [53, -24, 4],
-      [72, 2, 7],
-      [68, -11, 5],
+      [47, -25, 1.6],
+      [53, -24.8, 1.7],
+      [73.9, -8.3, 15.1],
+      [76, -2.1, 3.6],
       [-40, -23, 5],
       [-40, -44, 6],
       [-35, -48, 6],
@@ -76,7 +78,15 @@ export const boseongTrees: [number, number, number][] = [
       [33, -53, 4],
       [43, -51, 4],
       [56, -49, 4],
+      [62.7, -32.9, 9.3],
+      [64.1, -36.5, 7.2],
+      [67.5, -45, 6.3],
       [71, -43, 5],
+      [79.5, -36, 10.4],
+      [79.3, -29.7, 8.9],
+      [78.7, -23.1, 11.2],
+      [78.7, -17.1, 9.1],
+      [77.8, -12.5, 8.6],
       [71, -37, 5],
       [71, -29, 4],
       [-40, -5, 6],
@@ -440,30 +450,79 @@ export function boseongGround(photos: Photos) {
       1.55,
     );
   }
-  // Use the earlier aerial for the track outline. A more recent 10 m satellite
-  // composite distinguishes the ochre centre and red rim but not lane markings.
-  shape(field, "#9e989c", "#ebe3cb", 1.8);
+  // Field-facing details in the October 2025 exterior photo. Dimensions
+  // are estimates, while the outer field follows its surveyed footprint.
+  const drive = contour(
+    [68, 22],
+    [67.7, 14],
+    [66.9, 4.2],
+    [65.8, -6.8],
+    [70.6, -13.6],
+    [68.8, -25.5],
+    [73, -35],
+  );
+  shape(contour([66, -21], [78, -25], [77, 8], [66, 10]), "#737370");
+  stroke(drive, "#aaa99e", 17);
+  stroke(drive, "#6a6865", 14);
+  stroke(
+    contour([65.9, 14], [65, 4.2], [64, -7], [68.4, -13.6], [66.7, -25.5]),
+    "#e9b34c",
+    0.41,
+  );
+  stroke(
+    contour([69.5, 14], [68.7, 4], [67.5, -6], [72.3, -13], [71.3, -25.5]),
+    "#ddae53",
+    0.39,
+  );
+  stroke(contour([64, 15], [62, -1], [60.5, -9]), "#b5ce7b", 1.5);
+  stroke(contour([75, -14], [75, -9], [75, -3]), "#aca698", 13);
+  shape(
+    contour([59.7, -26], [67, -29], [68, -22.8], [59.5, -21.8]),
+    "#98896d",
+    "#ded6c3",
+    1.2,
+  );
   c.save();
   path(field, true);
   c.clip();
-  c.translate(...world(32.4, 1.9));
-  c.rotate(-0.173);
-  c.fillStyle = "#b76550";
-  c.beginPath();
-  c.roundRect(-84, -55, 168, 110, [6, 6, 37, 37]);
+  c.fillStyle = "#438ac2";
+  c.fillRect(0, 0, 600, 600);
+  c.translate(...fieldPoint(0, 0));
+  c.rotate(fieldAngle);
+  function lap(r: number) {
+    c.beginPath();
+    c.roundRect(-32 - r, -r, 64 + 2 * r, r * 2, r);
+  }
+  lap(49.3);
+  c.fillStyle = "#a6423d";
   c.fill();
-  c.beginPath();
-  c.ellipse(0, 0, 72.3, 45.9, 0, 0, 2 * Math.PI);
-  c.fillStyle = "#dfc297";
+  lap(36);
+  c.fillStyle = "#d4b38d";
   c.fill();
-  c.strokeStyle = "#d8af81";
-  c.lineWidth = 1.7;
-  c.stroke();
+  c.save();
   c.clip();
   if (sand) {
-    c.globalAlpha = 0.43;
+    c.globalAlpha = 0.41;
     c.fillStyle = sand;
-    c.fillRect(-100, -70, 200, 140);
+    c.fillRect(-100, -64, 200, 128);
+  }
+  c.restore();
+  c.lineCap = "butt";
+  c.strokeStyle = "rgba(255,245,221,0.70)";
+  c.lineWidth = 0.21;
+  for (let i = 0; i <= 4; i++) {
+    lap(36.3 + i * 3.2);
+    c.stroke();
+  }
+  for (const x of [-26, 26]) {
+    c.beginPath();
+    c.moveTo(x, 36);
+    c.lineTo(x, 49);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(-x, -36);
+    c.lineTo(-x, -49);
+    c.stroke();
   }
   c.restore();
   cover(concrete, 0.105);
@@ -476,6 +535,31 @@ export function boseongGround(photos: Photos) {
     path(ps, true);
     c.clip();
     cover(concrete, 0.33);
+    c.restore();
+  }
+  // Patchy grass is visible around the near edge of a planting bed.
+  let seed = 844;
+  const noise = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (const ps of plots) {
+    c.save();
+    const xs = ps.map(([x]) => x),
+      zs = ps.map(([, z]) => z);
+    const x = Math.min(...xs) - 2,
+      z = Math.min(...zs) - 2;
+    const w = Math.max(...xs) - x + 2,
+      h = Math.max(...zs) - z + 2;
+    path(ps, true);
+    c.clip();
+    for (let j = 0; j < 1400; j++) {
+      c.fillStyle = noise() > 0.46 ? "#36421426" : "#ece19430";
+      c.fillRect(
+        x + w * noise(),
+        z + h * noise(),
+        0.2 + noise() * 0.77,
+        0.19 + noise() * 0.57,
+      );
+    }
     c.restore();
   }
   for (const ps of Object.values(footprints)) {

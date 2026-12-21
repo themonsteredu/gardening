@@ -10,13 +10,15 @@ import { boseongBeds, boseongCutaway } from "./boseong-orbit";
 import {
   blockKeys,
   footprints,
+  goalBases,
+  fieldAngle,
   heights,
   plots,
   markerFoot,
   world,
   type XZ,
 } from "./boseong-layout";
-import { boseongFacade } from "./boseong-campus-model";
+import { wallSheet } from "./boseong-buildings";
 import { boseongGround, boseongSoil, boseongTrees } from "./boseong-site";
 
 type Photos = ReadonlyMap<string, HTMLImageElement>;
@@ -76,8 +78,13 @@ function prepare(photos: Photos) {
     contact: shade.canvas,
     ground: boseongGround(photos),
     soil: boseongSoil(photos),
-    main: boseongFacade(photos),
-    gym: boseongFacade(photos, true),
+    front: wallSheet(photos, "front"),
+    main: wallSheet(photos, "main"),
+    east: wallSheet(photos, "east"),
+    gym: wallSheet(photos, "gym"),
+    gymEnd: wallSheet(photos, "gymEnd"),
+    rear: wallSheet(photos, "rear"),
+    west: wallSheet(photos, "west"),
   };
 }
 const cache = new WeakMap<Photos, ReturnType<typeof prepare>>();
@@ -241,7 +248,7 @@ export function drawBoseongFallback(
     const height = heights[name];
     const wallHeight = gym ? height - 6 : height;
     const primary = name === "main" || name === "east";
-    const tint = primary ? "#69628c" : gym ? "#41688c" : "#a2a79d";
+    const tint = primary ? "#344961" : gym ? "#41688c" : "#a2a79d";
     for (let i = 0; i < 4; i++) {
       const a = corners[i],
         b = corners[(i + 1) % 4];
@@ -257,8 +264,19 @@ export function drawBoseongFallback(
         left.x,
         left.y,
       );
-      const facade = gym && i === 1 ? tex.gym : tex.main;
-      const repeats = gym ? 1 : Math.max(1, Math.round(length / 49));
+      // The photographed south fronts are one continuous elevation per wing.
+      // In particular, only the east elevation carries the school name.
+      const south = primary && i === 2;
+      const arches = gym && i % 2 === 1;
+      const facade = gym
+        ? arches
+          ? tex.gym
+          : tex.gymEnd
+        : primary && !south
+          ? tex.front
+          : tex[name];
+      const repeats =
+        south || arches ? 1 : Math.max(1, Math.round(length / 60));
       for (let j = 0; j < repeats; j++)
         ctx.drawImage(
           facade,
@@ -267,7 +285,6 @@ export function drawBoseongFallback(
           length / repeats + 0.03,
           wallHeight,
         );
-      if (!primary && !gym) fill("#ded9c281", 0, 0, length, wallHeight);
       const wall = ctx.createLinearGradient(0, 0, 0, wallHeight);
       wall.addColorStop(0, "#16161780");
       wall.addColorStop(0.08, "#16161700");
@@ -275,8 +292,8 @@ export function drawBoseongFallback(
       wall.addColorStop(1, "#16161760");
       ctx.fillStyle = wall;
       ctx.fillRect(0, 0, length, wallHeight);
-      if (i === 1 || i === 2) fill("#0e17252c", 0, 0, length, wallHeight);
-      if (primary) {
+      if (i === 1 || i === 0) fill("#0e17252c", 0, 0, length, wallHeight);
+      if (primary && !south) {
         fill("#344962", 0, wallHeight * 0.67, length, 1.3);
         for (let j = 0; j <= repeats * 3; j++)
           fill(
@@ -286,13 +303,6 @@ export function drawBoseongFallback(
             0.56,
             wallHeight,
           );
-        if (i === 2 && name === "main") {
-          const door = length * 0.76;
-          fill("#2c4558", door - 9, wallHeight - 11, 18, 11);
-          for (let j = -3; j <= 3; j++)
-            fill("#dbd7ca", door + j * 2.6, wallHeight - 10, 0.21, 10);
-          fill("#e3e0d6", door - 13, wallHeight - 13, 26, 1.5);
-        }
       }
       if (gym && i % 2 === 0) {
         polygon([
@@ -303,7 +313,7 @@ export function drawBoseongFallback(
         ctx.fillStyle = "#d0bea7";
         ctx.fill();
       }
-      fill(tint, 0, -0.1, length, 1.35);
+      if (!south) fill(tint, 0, -0.1, length, 1.35);
       fill("#f5f3e8", 0, -0.12, length, 0.32);
     }
 
@@ -393,6 +403,46 @@ export function drawBoseongFallback(
       fill("#fcfcf3", 1, 1, width - 2, 1);
     }
     ctx.restore();
+    if (name === "east") {
+      // A shallow bronze parapet projects above the school-name panel.
+      const a = corners[3],
+        b = corners[2];
+      const dx = b[0] - a[0],
+        dz = b[1] - a[1];
+      const length = Math.hypot(dx, dz);
+      const edge = (u: number, offset: number): XZ => [
+        a[0] + dx * u - (dz * offset) / length,
+        a[1] + dz * u + (dx * offset) / length,
+      ];
+      const cap = [
+        edge(0.815, 0),
+        edge(1, 0),
+        edge(1, 1.35),
+        edge(0.815, 1.35),
+      ];
+      ctx.resetTransform();
+      for (let i = 0; i < cap.length; i++) {
+        const first = cap[i],
+          last = cap[(i + 1) % cap.length];
+        if (front(first, last) <= 0) continue;
+        const point = ([x, z]: XZ, y: number): XZ => {
+          const p = project(x, y, z);
+          return [p.x, p.y];
+        };
+        polygon([
+          point(first, height),
+          point(last, height),
+          point(last, 38.55),
+          point(first, 38.55),
+        ]);
+        ctx.fillStyle = i === 2 ? "#897851" : "#67583b";
+        ctx.fill();
+      }
+      ground(38.55);
+      polygon(cap);
+      ctx.fillStyle = "#bcab83";
+      ctx.fill();
+    }
     if (name === "rear") {
       const [x, z] = world(-33, -76);
       ground(34);
@@ -419,6 +469,84 @@ export function drawBoseongFallback(
   const [tree, pine, crown] = tex.treeImages;
   const bed =
     view.editBed === undefined ? undefined : boseongBeds[view.editBed];
+  // Ground posts follow the track axis. The two goal frames face one another.
+  for (const [index, [left, right]] of goalBases.entries()) {
+    const sign = index === 0 ? 1 : -1;
+    const x = (left[0] + right[0]) / 2,
+      z = (left[1] + right[1]) / 2;
+    const center = project(x, 0, z);
+    const radius = view.scale * 12;
+    if (
+      center.x < -radius ||
+      center.y < -radius ||
+      center.x > view.width + radius ||
+      center.y > view.height + radius
+    )
+      continue;
+    actors.push({
+      x,
+      z,
+      depth: center.depth,
+      draw() {
+        const point = (t: number, depth: number, h: number): XZ => {
+          const p = project(
+            left[0] +
+              (right[0] - left[0]) * t +
+              depth * sign * Math.cos(fieldAngle),
+            h,
+            left[1] +
+              (right[1] - left[1]) * t +
+              depth * sign * Math.sin(fieldAngle),
+          );
+          return [p.x, p.y];
+        };
+        const path = (...pts: XZ[]) => {
+          ctx.moveTo(...pts[0]);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(...pts[i]);
+        };
+        ctx.save();
+        ctx.resetTransform();
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        if (view.scale > 1.5) {
+          ctx.beginPath();
+          for (let i = 1; i < 13; i++)
+            path(point(i / 13, 3, 0), point(i / 13, 1.2, 6.4));
+          for (let i = 1; i < 7; i++) {
+            const depth = 3 - (i * 1.8) / 7;
+            path(
+              point(0, depth, (i * 6.4) / 7),
+              point(1, depth, (i * 6.4) / 7),
+            );
+          }
+          ctx.lineWidth = 0.55;
+          ctx.strokeStyle = "#fff9";
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        for (const t of [0, 1]) {
+          path(
+            point(t, 0, 0),
+            point(t, 3, 0),
+            point(t, 1.2, 6.4),
+            point(t, 0, 6.4),
+            point(t, 0, 0),
+          );
+        }
+        path(point(0, 3, 0), point(1, 3, 0));
+        path(point(0, 1.2, 6.4), point(1, 1.2, 6.4));
+        path(point(0, 0, 6.4), point(1, 0, 6.4));
+        const thickness = Math.max(0.85, 0.28 * view.scale);
+        ctx.lineWidth = thickness + 0.8;
+        ctx.strokeStyle = "#403a334d";
+        ctx.stroke();
+        ctx.lineWidth = thickness;
+        ctx.strokeStyle = "#fffef4";
+        ctx.stroke();
+        ctx.restore();
+      },
+    });
+  }
   const marker = project(markerFoot[0], 1.1, markerFoot[1]);
   actors.push({
     x: markerFoot[0],

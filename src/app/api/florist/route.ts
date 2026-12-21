@@ -3,7 +3,12 @@ import sharp from "sharp";
 import { zonePhoto } from "@/lib/school-layout";
 import path from "node:path";
 import { z } from "zod";
-import { prepareLayout, applyGardenLighting } from "@/lib/garden-relight";
+import {
+  prepareLayout,
+  applyGardenLighting,
+  onFullPhoto,
+  photoLayer,
+} from "@/lib/garden-relight";
 import { readSchoolClass } from "@/lib/school-class-server";
 import {
   groundAnchor,
@@ -21,8 +26,10 @@ import {
   asset,
   design,
   isGravel,
+  isTree,
   moods,
   palette,
+  sizeLimit,
 } from "@/lib/florist";
 
 export const maxDuration = 120;
@@ -41,6 +48,7 @@ function bedAlpha(
   height: number,
   W: number,
   H: number,
+  fullFrame = false,
 ) {
   // Compute the same polygon in original photo pixels for both masking passes.
   const vertices = outline.map((p) => ({
@@ -56,7 +64,9 @@ function bedAlpha(
   });
   const sign = Math.sign(edges[0](vertices[2].x, vertices[2].y));
   const edge = Math.max(1, Math.min(width, height) * 0.09);
-  const alpha = Buffer.alloc(width * height);
+  const stride = fullFrame ? W : width;
+  const origin = fullFrame ? Math.floor(d.y * H) * W + Math.floor(d.x * W) : 0;
+  const alpha = Buffer.alloc(fullFrame ? W * H : width * height);
 
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
@@ -64,7 +74,7 @@ function bedAlpha(
       for (const line of edges)
         dist = Math.min(dist, sign * line(x + 0.5, y + 0.5) - 0.71);
       const t = Math.max(0, dist / edge),
-        i = y * width + x;
+        i = origin + y * stride + x;
       alpha[i] = Math.round(255 * t * t * (3 - 2 * t));
     }
 
@@ -120,8 +130,9 @@ export async function POST(req: Request) {
       return error("재료의 밑부분이 바닥에 닿도록 놓아 주세요.");
     if (
       !zone?.outline ||
+      (tour && d.items.some((t) => t.size > sizeLimit(t.kind) / 100)) ||
       (!ground &&
-        (!d.items.every((t) => fits(zone, t)) ||
+        (!d.items.every((t) => fits(zone, t, isGardenScene(photo))) ||
           (["x", "y", "w", "h"] as const).some((k) => zone[k] !== d[k])))
     )
       return error("선생님이 정한 구역을 확인해 주세요.", 400);
@@ -135,18 +146,34 @@ export async function POST(req: Request) {
     const source = tour
       ? sharp(path.join(process.cwd(), "public", sceneUrl(d.place)))
       : isGardenScene(photo)
-      ? sharp(path.join(process.cwd(), "public", photo!))
-      : sharp(Buffer.from(photo!.split(",")[1], "base64"), {
-          limitInputPixels: 24000000,
-        })
-          .rotate()
-          .resize(1500, 1200, { fit: "inside", withoutEnlargement: true });
+        ? sharp(path.join(process.cwd(), "public", photo!))
+        : sharp(Buffer.from(photo!.split(",")[1], "base64"), {
+            limitInputPixels: 24000000,
+          })
+            .rotate()
+            .resize(1500, 1200, { fit: "inside", withoutEnlargement: true });
     const original = await source.png().toBuffer({ resolveWithObject: true });
     const { width: W, height: H } = original.info;
-    const left = Math.floor(d.x * W),
-      top = Math.floor(d.y * H),
-      width = Math.floor(d.w * W),
-      height = Math.floor(d.h * H);
+    const rootedPhoto =
+      !tour &&
+      isGardenScene(photo) &&
+      d.items.some((item) => isTree(item.kind));
+    const drawing = rootedPhoto ? onFullPhoto(d, W, H) : d;
+    const left = Math.floor(drawing.x * W),
+      top = Math.floor(drawing.y * H),
+      width = Math.floor(drawing.w * W),
+      height = Math.floor(drawing.h * H);
+    const soil = ground
+      ? undefined
+      : bedAlpha(
+          d,
+          zone.outline,
+          Math.floor(d.w * W),
+          Math.floor(d.h * H),
+          W,
+          H,
+          rootedPhoto,
+        );
     // Preserve perspective by showing the model the surroundings at the original aspect ratio.
     const side = tour
       ? Math.max(W, H)
@@ -209,12 +236,13 @@ export async function POST(req: Request) {
       batch.length = 0;
       batchBytes = 0;
     }
-    const items = [...d.items].sort(
+    const items = [...drawing.items].sort(
       (a, b) =>
         Number(isGravel(b.kind)) - Number(isGravel(a.kind)) ||
         (tour ? a.y - b.y : 0),
     );
     for (const item of items) {
+      const rootedTree = rootedPhoto && isTree(item.kind);
       const side = Math.max(
         1,
         Math.round(
@@ -230,7 +258,7 @@ export async function POST(req: Request) {
           path.join(
             process.cwd(),
             "public",
-            ground ? groundAsset(item.kind) : asset(item.kind),
+            ground || rootedTree ? groundAsset(item.kind) : asset(item.kind),
           ),
         )
           .resize(side, side, { fit: "contain", background: "#00000000" })
@@ -254,16 +282,31 @@ export async function POST(req: Request) {
       // Sharp rotates about the square's center. Move the result by the
       // rotated offset to keep the plant base at the student's chosen point.
       const radians = (rotation * Math.PI) / 180;
-      const offset = ground ? side * (groundAnchor(item.kind) - 0.5) : 0;
+      const offset =
+        ground || rootedTree ? side * (groundAnchor(item.kind) - 0.5) : 0;
       const cx = item.x * width;
       const cy = item.y * height;
-      batch.push({
-        input: icon.data,
-        raw: { width: icon.info.width, height: icon.info.height, channels: 4 },
-        left: Math.round(cx + Math.sin(radians) * offset - icon.info.width / 2),
-        top: Math.round(cy - Math.cos(radians) * offset - icon.info.height / 2),
-      });
-      batchBytes += icon.data.byteLength;
+      const x = Math.round(
+        cx + Math.sin(radians) * offset - icon.info.width / 2,
+      );
+      const y = Math.round(
+        cy - Math.cos(radians) * offset - icon.info.height / 2,
+      );
+      const layer = rootedPhoto
+        ? photoLayer(icon, x, y, width, height, rootedTree ? undefined : soil)
+        : {
+            input: icon.data,
+            raw: {
+              width: icon.info.width,
+              height: icon.info.height,
+              channels: 4 as const,
+            },
+            left: x,
+            top: y,
+          };
+      if (!layer) continue;
+      batch.push(layer);
+      batchBytes += layer.input.byteLength;
       if (batch.length >= 192 || batchBytes >= memoryBudget) await flush();
     }
     await flush();
@@ -274,14 +317,15 @@ export async function POST(req: Request) {
       .raw()
       .toBuffer();
     const layout = prepareLayout(
-      d,
+      drawing,
       base,
       marks,
       width,
       height,
       tour,
       ground,
-      ground ? undefined : bedAlpha(d, zone.outline, width, height, W, H),
+      soil,
+      rootedPhoto,
     );
     const cutout = Buffer.alloc(width * height * 4, 255);
     for (let i = 0; i < layout.coverage.length; i++)
@@ -341,12 +385,13 @@ export async function POST(req: Request) {
         ? "fine pale pebble gravel along the exact painted path"
         : n + " × " + palette[k][2],
     );
-    const anchors = d.items
+    const anchors = drawing.items
       .filter((i) => !isGravel(i.kind))
       .slice(0, 12)
       .map(
         (i) =>
           palette[i.kind][2] +
+          (rootedPhoto && isTree(i.kind) ? " base" : "") +
           " (" +
           (((px + i.x * width) * 100) / side).toFixed(1) +
           "," +
@@ -366,7 +411,11 @@ export async function POST(req: Request) {
           : "",
         anchors.length
           ? "Reference " +
-            (ground ? "bases" : "centers") +
+            (ground
+              ? "bases"
+              : rootedPhoto
+                ? "tree bases and other material centers"
+                : "centers") +
             " (% from upper left): " +
             anchors.join("; ") +
             "."

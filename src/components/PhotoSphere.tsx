@@ -13,6 +13,8 @@ import {
 import { createPortal } from "react-dom";
 import {
   tourNames,
+  groundAnchor,
+  groundAsset,
   sceneUrl,
   expandPlan,
   groundPath,
@@ -20,10 +22,10 @@ import {
   onGround,
 } from "@/lib/campus-tour";
 import {
-  asset,
   defaultSize,
   fits,
   isGravel,
+  isTree,
   removeItem,
   type Plan,
   type Point,
@@ -152,6 +154,7 @@ function PictureView({
   const gesture = useRef<Action | null>(null);
   const extended = images?.extended ?? true;
   const source = scene?.image;
+  const rooted = gardenSceneIndex(source) >= 0;
   const zone = scene?.zone;
   useEffect(() => {
     let closed = false;
@@ -198,10 +201,10 @@ function PictureView({
     const candidate = {
       ...p,
       kind: k,
-      size: isGravel(k) ? edit.width : defaultSize(k),
+      size: isGravel(k) ? edit.width : defaultSize(k, rooted),
     };
     const added = zone
-      ? surveyDrop(zone, candidate, !isGravel(k))
+      ? surveyDrop(zone, candidate, !isGravel(k), rooted)
       : onGround(place, p)
         ? candidate
         : undefined;
@@ -344,7 +347,7 @@ function PictureView({
         y: item.y + (pt.y - g.start.y) / frame.h,
       };
       const pos = zone
-        ? surveyMove(zone, item, target)
+        ? surveyMove(zone, item, target, rooted)
         : moveOnGround(place, target);
       g.movedItems = edit.plan.items.map((v, i) =>
         i === g.item ? { ...item, ...pos } : v,
@@ -522,6 +525,7 @@ function PictureView({
             x={view.x + chosen.x * view.w}
             y={view.y + chosen.y * view.h}
             item={chosen}
+            rooted={rooted}
             onSize={edit.onSize}
           />
         )}
@@ -663,7 +667,7 @@ export function BedItems({
   active,
 }: {
   items: Plan["items"];
-  zone: Zone;
+  zone: Pick<Zone, "x" | "y" | "w" | "h">;
   active: number;
 }) {
   const wide = bedAspect(zone) >= 1;
@@ -679,9 +683,17 @@ export function BedItems({
         top: item.y * 100 + "%",
         width: wide ? "auto" : item.size * 100 + "%",
         height: wide ? item.size * 100 + "%" : "auto",
-        backgroundImage: "url(" + asset(item.kind) + ")",
+        backgroundImage: "url(" + groundAsset(item.kind) + ")",
+        transformOrigin:
+          "50% " +
+          (isTree(item.kind) ? groundAnchor(item.kind) * 100 : 50) +
+          "%",
         transform:
-          "translate(-50%, -50%) rotate(" + (item.rotation ?? 0) + "deg)",
+          "translate(-50%, -" +
+          (isTree(item.kind) ? groundAnchor(item.kind) * 100 : 50) +
+          "%) rotate(" +
+          (item.rotation ?? 0) +
+          "deg)",
       }}
     />
   ));

@@ -1,6 +1,21 @@
 import { expect, it } from "vitest";
-import { boseongBeds, boseongOrbit, boseongView } from "./boseong-orbit";
-import { fits, type Plan, type Zone } from "./florist";
+import {
+  boseongFieldView,
+  fieldAngle,
+  fieldPitch,
+  boseongBeds,
+  boseongOrbit,
+  boseongView,
+} from "./boseong-orbit";
+import {
+  defaultSize,
+  design,
+  fits,
+  sizeLimit,
+  type Plan,
+  type Zone,
+} from "./florist";
+import { surveyDrop, surveyMove } from "./survey-orbit";
 import { projectOrbit } from "./garden-orbit";
 import { makeBoseongDraft } from "./scene-packs";
 import { plots, footprints, field, type XZ } from "./boseong-layout";
@@ -21,6 +36,64 @@ function garden(zone: Zone, place: number): Plan {
     ],
   };
 }
+
+it("keeps the full crown of a tree planted along the rear of bed A", () => {
+  const { zones } = makeBoseongDraft()!;
+  const zone = zones[0];
+  // The five root positions from the 164° view at minimum zoom.
+  const row = [
+    [0, 0.324, 0.197],
+    [0, 0.351, 0.195],
+    [10, 0.37, 0.187],
+    [0, 0.456, 0.152],
+    [10, 0.39, 0.174],
+  ];
+  for (const [kind, x, y] of row) {
+    const tree = { kind, x, y, size: defaultSize(kind, true) };
+    expect(tree.size).toBeGreaterThan(0.38);
+    expect(fits(zone, tree)).toBe(false);
+    expect(surveyDrop(zone, tree, true, true)).toEqual(tree);
+    const grown = { ...tree, size: sizeLimit(kind, true) / 100 };
+    expect(grown.size).toBe(1.2);
+    expect(surveyDrop(zone, grown, true, true)).toEqual(grown);
+    expect(fits(zone, { ...grown, size: 1.21 }, true)).toBe(false);
+  }
+});
+
+it("allows an overhanging crown but stops the trunk at the soil boundary", () => {
+  const zone = makeBoseongDraft()!.zones[0];
+  const pine = { kind: 10, x: 0.39, y: 0.174, size: 1.2, rotation: 71 };
+  const outside = { x: pine.x, y: 0 };
+  expect(surveyDrop(zone, { ...pine, ...outside }, true, true)).toBeUndefined();
+  const moved = surveyMove(zone, pine, outside, true);
+  expect(moved).toMatchObject({ x: pine.x, size: 1.2, rotation: 71 });
+  expect(moved.y).toBeLessThan(pine.y);
+  expect(fits(zone, moved, true)).toBe(true);
+  expect(fits(zone, { ...moved, y: moved.y - 0.001 }, true)).toBe(false);
+  expect(fits(zone, { ...pine, kind: 2, size: 0.55 }, true)).toBe(false);
+});
+
+it("preserves a resized pine's root and rotation through save and restore", () => {
+  const { campus, zones } = makeBoseongDraft()!;
+  const orbit = boseongOrbit(zones, campus.layout!.assignments);
+  const tree = { kind: 10, x: 0.39, y: 0.174, size: 0.17, rotation: 71 };
+  const plan = { ...garden(zones[0], 0), items: [tree] };
+  const [before] = orbit.map(plan);
+  const grown = { ...plan, items: [{ ...tree, size: 1.2 }] };
+  const saved = design.parse(JSON.parse(JSON.stringify(grown)));
+  expect(saved).toEqual(grown);
+  const [after] = orbit.map(saved);
+  expect(after).toMatchObject({ x: before.x, z: before.z, rotation: 71 });
+  expect(after.size).toBeGreaterThan(before.size);
+  const valid = (kind: number, size: number) =>
+    design.safeParse({ ...plan, items: [{ ...tree, kind, size }] }).success;
+  expect(valid(10, 1.21)).toBe(false);
+  expect(valid(10, 0.09)).toBe(false);
+  for (const kind of [2, 5, 6, 7, 18]) {
+    expect(valid(kind, 0.6)).toBe(true);
+    expect(valid(kind, 0.61)).toBe(false);
+  }
+});
 
 it("recovers the same photo positions through a full turn of every Boseong bed", () => {
   const { campus, zones } = makeBoseongDraft()!;
@@ -169,4 +242,33 @@ it("preserves each corner of the slanted plots on the photo and back", () => {
       expect(mark.z).toBeCloseTo(z, 8);
     }
   }
+});
+
+it("looks around from a fixed point on the track without moving the camera through a wall", () => {
+  const start = boseongFieldView(970, 510, fieldAngle, fieldPitch, 1, true);
+  const eye = (view: typeof start) => {
+    const yaw = (view.angle * Math.PI) / 180;
+    const pitch = (view.elevation * Math.PI) / 180;
+    const horizontal = view.distance! * Math.cos(pitch);
+    return [
+      view.x + horizontal * Math.sin(yaw),
+      view.y + view.distance! * Math.sin(pitch),
+      view.z - horizontal * Math.cos(yaw),
+    ];
+  };
+  for (const angle of [0, 93, 176, 270, 359])
+    for (const pitch of [-45, 0, 54]) {
+      const view = boseongFieldView(970, 510, angle, pitch, 1.35, true);
+      eye(view).forEach((value, i) =>
+        expect(value).toBeCloseTo(eye(start)[i], 6),
+      );
+      expect(view.editBed).toBeUndefined();
+    }
+  const schoolCorner = footprints.east[2];
+  const projected = projectOrbit(start, schoolCorner[0], 0, schoolCorner[1]);
+  expect(projected.x / start.width).toBeCloseTo(0.54, 1);
+  expect(projected.y / start.height).toBeCloseTo(0.7, 1);
+  const canvas = boseongFieldView(970, 510, fieldAngle, fieldPitch, 1, false);
+  expect(canvas.distance).toBeUndefined();
+  expect(canvas.elevation).toBeGreaterThan(0);
 });

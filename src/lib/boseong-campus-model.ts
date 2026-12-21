@@ -1,5 +1,6 @@
 import type { Group, Matrix4, Texture } from "three";
-import { addBoseongBuildings, wallSheet } from "./boseong-buildings";
+import { addBoseongBuildings } from "./boseong-buildings";
+import { addFieldDetails } from "./boseong-field";
 import { markerFoot, plots, world, campusBorder } from "./boseong-layout";
 import { boseongTrees, boseongGround, boseongSoil } from "./boseong-site";
 
@@ -12,9 +13,6 @@ function surface(width: number, height: number) {
   canvas.height = height;
   return canvas;
 }
-
-export const boseongFacade = (photos: Photos, gym = false) =>
-  wallSheet(photos, gym ? "gym" : "front");
 
 // Each structure has its own batch so that the foreground cutaway can hide
 // the entire wall, including lintels and handrails, with a single toggle.
@@ -43,6 +41,20 @@ function batch(T: Three, parent: Group, rock = false, map?: Texture) {
       const geometry = rock
         ? new T.DodecahedronGeometry(0.58, 0)
         : new T.BoxGeometry();
+      if (rock) {
+        // Flatten the granite faces without losing their chipped corners.
+        const positions = geometry.getAttribute("position");
+        const plane = (v: number) =>
+          Math.sign(v) * 0.5 * Math.pow(Math.abs(v) / 0.54, 0.62);
+        for (let i = 0; i < positions.count; i++)
+          positions.setXYZ(
+            i,
+            plane(positions.getX(i)),
+            plane(positions.getY(i)),
+            plane(positions.getZ(i)),
+          );
+        geometry.computeVertexNormals();
+      }
       const material = new T.MeshLambertMaterial({ map: map ?? null });
       const mesh = new T.InstancedMesh(geometry, material, entries.length);
       const color = new T.Color();
@@ -78,33 +90,88 @@ function grounds(T: Three, campus: Group, photos: Photos) {
   const soil = texture(T, boseongSoil(photos));
   soil.wrapS = soil.wrapT = T.RepeatWrapping;
   const mat = new T.MeshBasicMaterial({ map: soil, side: T.DoubleSide });
+  // Pale granite edging belongs to each teaching plot. The same toggle
+  // hides soil and stones, and no part of the rim limits placement.
+  const grain = surface(128, 128);
+  const brush = grain.getContext("2d")!;
+  brush.fillStyle = "#eeeae2";
+  brush.fillRect(0, 0, 128, 128);
+  const cement = photos.get("concrete");
+  if (cement?.naturalWidth) {
+    brush.globalAlpha = 0.38;
+    brush.drawImage(cement, 0, 0, 128, 128);
+  }
+  let seed = 21;
+  const roll = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  brush.globalAlpha = 0.26;
+  for (let j = 0; j < 950; j++) {
+    brush.fillStyle = j % 3 === 0 ? "#6f665d" : "#fffdf8";
+    brush.fillRect(128 * roll(), 128 * roll(), 1 + roll(), 1 + roll());
+  }
+  const granite = texture(T, grain);
+  const tones = [0xdcdad3, 0xcccac4, 0xd9d4c8, 0xc1c1b8, 0xcccac2];
   for (const [i, ps] of plots.entries()) {
     const geometry = new T.BufferGeometry();
+    // Continue the earth down between the stones, even at eye level.
+    const positions = ps.flatMap(([x, z]) => [x, 0.4, z]);
+    const uv = ps.flatMap(([x, z]) => [x / 23, -z / 23]);
+    const indices = [0, 2, 1, 2, 0, 3];
+    ps.forEach(([x, z], j) => {
+      const [u, v] = ps[(j + 1) % ps.length];
+      const start = positions.length / 3;
+      const w = Math.hypot(u - x, v - z) / 23;
+      positions.push(x, 0, z, u, 0, v, u, 0.4, v, x, 0.4, z);
+      uv.push(0, 0, w, 0, w, 0.018, 0, 0.018);
+      indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    });
     geometry.setAttribute(
       "position",
-      new T.Float32BufferAttribute(
-        ps.flatMap(([x, z]) => [x, 0.4, z]),
-        3,
-      ),
+      new T.Float32BufferAttribute(positions, 3),
     );
-    geometry.setAttribute(
-      "uv",
-      new T.Float32BufferAttribute(
-        ps.flatMap(([x, z]) => [x / 23, -z / 23]),
-        2,
-      ),
-    );
-    geometry.setIndex([0, 2, 1, 2, 0, 3]);
+    geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geometry.setIndex(indices);
     const mesh = new T.Mesh(geometry, mat);
-    mesh.name = "plot-" + i;
-    mesh.visible = false;
-    campus.add(mesh);
+    const bed = new T.Group();
+    bed.name = "plot-" + i;
+    bed.visible = false;
+    bed.add(mesh);
+    campus.add(bed);
+    const curb = batch(T, bed, true, granite);
+    // Survey outlines run clockwise on the plan. Offset the row along
+    // each segment's outward normal rather than shrinking the soil.
+    ps.forEach(([x, z], j) => {
+      const [u, v] = ps[(j + 1) % ps.length];
+      const length = Math.hypot(u - x, v - z),
+        n = Math.ceil(length / 1.63);
+      const nx = (v - z) / length,
+        nz = (x - u) / length;
+      const angle = Math.atan2(z - v, u - x);
+      for (let k = 0; k < n; k++) {
+        const offset = 0.45 + 0.07 * roll(),
+          t = (k + 0.5) / n;
+        const h = 0.51 + 0.1 * roll();
+        curb.add(
+          tones[Math.floor(roll() * tones.length)],
+          x + (u - x) * t + nx * offset,
+          h * 0.46,
+          z + (v - z) * t + nz * offset,
+          (length / n) * (1.05 + roll() * 0.15),
+          h,
+          0.86 + 0.1 * roll(),
+          angle + roll() * 0.12 - 0.06,
+        );
+      }
+    });
+    curb.finish();
   }
   const masonry = batch(T, campus);
   const [mx, mz] = markerFoot;
   const marker = new T.Mesh(
     new T.IcosahedronGeometry(1, 2),
-    new T.MeshLambertMaterial({ color: 0xbaae95 }),
+    new T.MeshLambertMaterial({ map: granite, color: 0xc0b6a1 }),
   );
   marker.position.set(mx, 2.8, mz);
   marker.scale.set(5.7, 3.5, 1.6);
@@ -141,7 +208,68 @@ function grounds(T: Three, campus: Group, photos: Photos) {
     masonry.add(0x997359, x, 3.5, z, 3.6, 7, 3.6, -0.55);
     masonry.add(0xdbd1be, x, 7.25, z, 3.9, 0.5, 3.9, -0.55);
   }
+  // A green fence borders the narrow uphill drive, on the far side
+  // of the large tree. The gate and road remain open to the south.
+  for (let j = 0; j <= 12; j++) {
+    const [x, z] = world(77.5 - j * 0.08, -41 + j * 2.7);
+    masonry.add(0x27674d, x, 2.15, z, 0.33, 4.3, 0.33);
+    if (j === 12) break;
+    for (const y of [0.39, 3.89])
+      masonry.add(0x3c785c, x - 0.12, y, z + 4.05, 0.22, 0.25, 8.15, -0.03);
+    for (let k = 1; k < 12; k++)
+      masonry.add(
+        0x428466,
+        x - 0.02 * k,
+        2.13,
+        z + 0.675 * k,
+        0.105,
+        3.35,
+        0.105,
+      );
+  }
+  // Seat around the trunk shown at the edge of the sports ground.
+  const [tx, tz] = world(73.9, -8.3);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4,
+      x = tx + Math.sin(a) * 3.2,
+      z = tz + Math.cos(a) * 3.2;
+    masonry.add(0x4d3830, x, 0.62, z, 0.65, 1.24, 1.2, a);
+    for (let k = -1; k <= 1; k++)
+      masonry.add(
+        0x875644,
+        x + 0.51 * k * Math.sin(a),
+        1.23,
+        z + 0.51 * k * Math.cos(a),
+        2.62,
+        0.24,
+        0.47,
+        a,
+      );
+  }
   masonry.finish();
+  const boulders = batch(T, campus, true, granite);
+  for (const [east, south, scale] of [
+    [60.6, -23.6, 1.5],
+    [61.3, -23.3, 1.1],
+    [64.9, -23.3, 1.2],
+    [65.7, -23.8, 1.9],
+    [56, -23.8, 1.3],
+    [56.6, -23.9, 0.91],
+    [57.1, -24, 1.2],
+  ]) {
+    const [x, z] = world(east, south);
+    boulders.add(
+      0xb4b0a5,
+      x,
+      0.36 * scale,
+      z,
+      1.57 * scale,
+      scale,
+      1.08 * scale,
+      south,
+    );
+  }
+  boulders.finish();
 }
 
 function neighbourhood(T: Three, campus: Group) {
@@ -340,7 +468,7 @@ function treeLine(T: Three, campus: Group, photos: Photos) {
       new T.MeshLambertMaterial({ map: trunkTexture, color: 0xffe2c2 }),
       positions.length,
     );
-    const planes = one ? 4 : 2;
+    const planes = one ? 4 : name === "bos-inner" ? 3 : 2;
     const side = map
       ? new T.InstancedMesh(
           new T.PlaneGeometry(),
@@ -400,7 +528,7 @@ function treeLine(T: Three, campus: Group, photos: Photos) {
     [-44, -59, 7, 3, -0.3],
     [-65, -42, 7, 1.3, 2.55],
     [-32, -15, 6, 0.6, 2],
-    [68, -11, 6, 0.31, 2.15],
+    [78.6, -18, 8, -0.09, 2.15],
     [12, 26, 5, 2.13, -0.22],
     [26, 36, 8, 2.4, -0.42],
     [51, 20, 6, 1.8, -0.38],
@@ -412,10 +540,63 @@ function treeLine(T: Three, campus: Group, photos: Photos) {
       ]);
   }
   grove("plantings", shrubs, pine ?? leaf);
+  // The low, clipped planting bordering the track leaves the classroom
+  // doors and the southeast driveway clear. Crop only dense foliage.
+  const trims: Tree[] = [];
+  for (const [e, s, count, dx, dz] of [
+    [1.5, -28.4, 6, 0.85, -0.16],
+    [14.3, -30.6, 9, 0.88, 0.1],
+    [44.9, -27.1, 7, 0.78, 0.1],
+    [51.9, -26, 5, 0.75, 0.09],
+    [56.5, -25.6, 5, 0.7, 0.09],
+    [59.3, -23.8, 3, 0.54, -0.13],
+    [64.7, -24.6, 3, 0.5, -0.06],
+    [69.2, -25.2, 5, 0.19, -0.8],
+  ])
+    for (let j = 0; j < count; j++) {
+      const d = 1.76 + 0.35 * Math.sin(e + j * 3.7);
+      trims.push([
+        ...world(e + j * dx, s + j * dz + 0.08 * Math.sin(j * 3.1 + e)),
+        d,
+      ]);
+    }
+  const foliage = surface(128, 128);
+  const ctx = foliage.getContext("2d")!;
+  ctx.fillStyle = "#536a36";
+  ctx.fillRect(0, 0, 128, 128);
+  const plant = photos.get("tree");
+  if (plant?.naturalWidth) {
+    const w = plant.naturalWidth,
+      h = plant.naturalHeight;
+    ctx.drawImage(plant, w * 0.3, h * 0.18, w * 0.31, h * 0.31, 0, 0, 128, 128);
+  }
+  const hedge = new T.InstancedMesh(
+    new T.SphereGeometry(0.5, 10, 6),
+    new T.MeshLambertMaterial({ map: texture(T, foliage) }),
+    trims.length,
+  );
+  const form = new T.Object3D();
+  const hue = new T.Color();
+  trims.forEach(([x, z, d], i) => {
+    form.position.set(x, d * 0.32, z);
+    form.scale.set(d * 1.56, d, d * 1.27);
+    form.rotation.set(
+      0.1 * Math.cos(x),
+      0.37 * Math.sin(z),
+      0.16 * Math.sin(x),
+    );
+    form.updateMatrix();
+    hedge.setMatrixAt(i, form.matrix);
+    hedge.setColorAt(
+      i,
+      hue.setHex([0xd8daa4, 0xededa8, 0xaabc82, 0xd9d59c][i % 4]),
+    );
+  });
+  campus.add(hedge);
   // These ground shadows stay fixed when a foreground tree is cut away.
   // Use the actual foliage alpha so light still reaches the bed underneath.
   if (crown) {
-    const trees = [...boseongTrees, ...shrubs];
+    const trees = [...boseongTrees, ...shrubs, ...trims];
     const shadows = new T.InstancedMesh(
       new T.PlaneGeometry(),
       new T.MeshBasicMaterial({
@@ -444,9 +625,46 @@ export function createBoseongCampus(T: Three, photos: Photos): Group {
   const campus = new T.Group();
   campus.name = "보성초등학교 · 지도 기반 수업용 모형";
   campus.userData.school = "boseong";
+  addSky(T, campus);
   neighbourhood(T, campus);
   grounds(T, campus, photos);
+  addFieldDetails(T, campus);
   addBoseongBuildings(T, campus, photos);
   treeLine(T, campus, photos);
   return campus;
+}
+
+// A continuous overcast sky dome for low camera angles. A periodic field
+// keeps the texture seamless across the north/south meridian.
+function addSky(T: Three, campus: Group) {
+  const sky = surface(1024, 256);
+  const g = sky.getContext("2d")!;
+  const ramp = g.createLinearGradient(0, 0, 0, 256);
+  ramp.addColorStop(0, "#899fb4");
+  ramp.addColorStop(0.72, "#c3d0de");
+  ramp.addColorStop(1, "#e2e5e5");
+  g.fillStyle = ramp;
+  g.fillRect(0, 0, 1024, 256);
+  let n = 34871;
+  for (let i = 0; i < 6; i++) {
+    const layer = surface(16 << i, 8 << i);
+    const c = layer.getContext("2d")!;
+    for (let y = 0; y < layer.height; y++)
+      for (let x = 0; x < layer.width; x++) {
+        n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+        c.fillStyle = "rgba(250,250,249," + n / 4294967296 + ")";
+        c.fillRect(x, y, 1, 1);
+      }
+    g.globalAlpha = 0.33 / (i + 1);
+    g.drawImage(layer, 0, 0, 1024, 256);
+  }
+  const map = texture(T, sky);
+  map.wrapS = T.RepeatWrapping;
+  const dome = new T.Mesh(
+    new T.SphereGeometry(1550, 48, 20, 0, Math.PI * 2, 0, Math.PI * 0.505),
+    new T.MeshBasicMaterial({ map, side: T.BackSide, depthWrite: false }),
+  );
+  dome.position.set(300, -2, 300);
+  dome.renderOrder = -10;
+  campus.add(dome);
 }

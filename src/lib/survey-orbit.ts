@@ -103,22 +103,33 @@ export function surveyView(
 }
 export type SurveyView = ReturnType<typeof surveyView>;
 
-export function surveyDrop(zone: Zone, item: GardenItem, shrink = true) {
+export function surveyDrop(
+  zone: Zone,
+  item: GardenItem,
+  shrink = true,
+  rooted = false,
+) {
   let size = item.size;
-  while (shrink && size > 0.1 && !fits(zone, { ...item, size }))
+  while (shrink && size > 0.1 && !fits(zone, { ...item, size }, rooted))
     size = Math.max(0.1, size - 0.03);
-  return fits(zone, { ...item, size }) ? { ...item, size } : undefined;
+  return fits(zone, { ...item, size }, rooted) ? { ...item, size } : undefined;
 }
 
 // The polygon and the eroded polygon for a given brush size are convex.
 // Sliding to the last valid pixel prevents a drag beyond an edge losing work.
-export function surveyMove(zone: Zone, start: GardenItem, target: Point) {
-  if (fits(zone, { ...start, ...target })) return { ...start, ...target };
+export function surveyMove(
+  zone: Zone,
+  start: GardenItem,
+  target: Point,
+  rooted = false,
+) {
+  if (fits(zone, { ...start, ...target }, rooted))
+    return { ...start, ...target };
   let near = start,
     far = target;
   for (let i = 0; i < 15; i++) {
     const mid = { ...start, x: (near.x + far.x) / 2, y: (near.y + far.y) / 2 };
-    if (fits(zone, mid)) near = mid;
+    if (fits(zone, mid, rooted)) near = mid;
     else far = mid;
   }
   return near;

@@ -10,6 +10,7 @@ import { projectOrbit } from "./garden-orbit";
 
 import {
   footprints,
+  world,
   heights,
   plots,
   boxOf,
@@ -101,6 +102,47 @@ const skyline = [
   ),
 ];
 
+// Look around from a fixed point on the track. Yaw or pitch changes only
+// the look target, so a full turn returns to the same point at eye level.
+export const fieldAngle = 181;
+export const fieldPitch = -8;
+export function boseongFieldView(
+  width: number,
+  height: number,
+  angle: number,
+  pitch: number,
+  zoom: number,
+  perspective: boolean,
+): OrbitCamera {
+  const orientation = { width, height, angle: normalizeAngle(angle) };
+  // Orthographic canvas cannot look up from the ground. Use an elevated
+  // view of the same side of the pitch instead.
+  if (!perspective) {
+    const [x, z] = world(40, -17);
+    return {
+      ...orientation,
+      x,
+      z,
+      y: 14,
+      elevation: Math.min(82, Math.max(8, 21 + pitch)),
+      scale: Math.min(width / 240, height / 125) * zoom,
+    };
+  }
+  const [ex, ez] = world(57, 11.5);
+  const distance = 132,
+    a = (angle * Math.PI) / 180,
+    e = (pitch * Math.PI) / 180;
+  return {
+    ...orientation,
+    distance,
+    elevation: pitch,
+    x: ex - distance * Math.cos(e) * Math.sin(a),
+    y: 5.15 - distance * Math.sin(e),
+    z: ez + distance * Math.cos(e) * Math.cos(a),
+    scale: Math.min(width / 225, height / 125) * zoom,
+  };
+}
+
 export function boseongView(
   w: number,
   h: number,
@@ -119,7 +161,7 @@ export function boseongView(
     elevation: pitch,
     x,
     z,
-    y: whole ? 9 : 3.6,
+    y: whole ? 9 : focus === 0 ? 6.6 : 3.6,
     scale: 1,
     ...(perspective
       ? { distance: whole ? 1260 : Math.max(86, scaleForPlot[focus] * 4.4) }
@@ -250,8 +292,8 @@ export function boseongOrbit(zones: Zone[], sites: number[]) {
     outline,
     names: zones.map((z) => z.name),
     angle: (i: number) =>
-      i < 0 ? 150 : [152, 194, 208, 173, 210, 167][sites[i]],
-    pitch: (i: number) => (i < 0 ? 36 : 33),
+      i < 0 ? 150 : [162, 194, 208, 173, 210, 167][sites[i]],
+    pitch: (i: number) => (i < 0 ? 36 : sites[i] === 0 ? 17 : 33),
   };
 }
 export type BoseongOrbit = ReturnType<typeof boseongOrbit>;

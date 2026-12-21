@@ -31,9 +31,14 @@ export const isTree = (kind: number) => [0, 1, 8, 9, 10].includes(kind);
 export const isGravel = (kind: number) => kind === 18;
 export const isStone = (kind: number) => [6, 16, 17, 18].includes(kind);
 export const isPlant = (kind: number) => kind !== 7 && !isStone(kind);
-export const defaultSize = (kind: number) =>
+// A tree's crown may extend beyond a surveyed bed. The trunk stays fixed.
+export const sizeLimit = (kind: number, rooted = false) =>
+  rooted && isTree(kind) ? 120 : 60;
+export const defaultSize = (kind: number, rooted = false) =>
   isTree(kind)
-    ? 0.38
+    ? rooted
+      ? 0.55
+      : 0.38
     : kind === 16
       ? 0.12
       : kind === 17
@@ -89,7 +94,14 @@ export function outlineZone(name: string, points: Point[]): Zone | undefined {
   if (convex(outline) && fits({ outline }, { ...center, size: 0.1 }))
     return { name, x, y, w, h, outline };
 }
-export function fits(z: Pick<Zone, "outline">, p: Point & { size: number }) {
+export function fits(
+  z: Pick<Zone, "outline">,
+  p: Point & { size: number; kind?: number },
+  rooted = false,
+) {
+  const tree = rooted && p.kind !== undefined && isTree(p.kind);
+  const extent = tree ? 0 : p.size / 2;
+  if (p.size > sizeLimit(p.kind ?? -1, rooted) / 100) return false;
   const v = z.outline;
   if (!v?.length) return false;
   const sign = Math.sign(cross(v[0], v[1], v[2]));
@@ -97,7 +109,7 @@ export function fits(z: Pick<Zone, "outline">, p: Point & { size: number }) {
     const b = v[(i + 1) % v.length];
     return (
       sign * cross(a, b, p) + 1e-10 >=
-      (p.size / 2) * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))
+      extent * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))
     );
   });
 }
@@ -126,18 +138,20 @@ export const design = z
     w: z.number().min(0.03).max(1),
     h: z.number().min(0.03).max(1),
     items: z.array(
-      z.object({
-        kind: z
-          .number()
-          .int()
-          .min(0)
-          .max(palette.length - 1),
-        x: unit,
-        y: unit,
-        size: z.number().min(0.1).max(0.6),
-        rotation: z.number().min(0).max(360).optional(),
-        stroke: z.number().int().nonnegative().optional(),
-      }),
+      z
+        .object({
+          kind: z
+            .number()
+            .int()
+            .min(0)
+            .max(palette.length - 1),
+          x: unit,
+          y: unit,
+          size: z.number().min(0.1).max(1.2),
+          rotation: z.number().min(0).max(360).optional(),
+          stroke: z.number().int().nonnegative().optional(),
+        })
+        .refine((item) => item.size <= sizeLimit(item.kind, true) / 100),
     ),
   })
   .refine((d) => d.x + d.w <= 1.00001 && d.y + d.h <= 1.00001);

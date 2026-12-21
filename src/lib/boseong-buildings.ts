@@ -4,7 +4,7 @@ import { footprints, world, heights } from "./boseong-layout";
 type Three = typeof import("three");
 type Photos = ReadonlyMap<string, HTMLImageElement>;
 type P = readonly [number, number];
-type Skin = "front" | "gym" | "rear" | "west" | "gymEnd";
+type Skin = "east" | "main" | "front" | "gym" | "rear" | "west" | "gymEnd";
 const sheets = new WeakMap<Photos, Map<Skin, HTMLCanvasElement>>();
 const len = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const mix = (a: P, b: P, t: number): P => [
@@ -14,6 +14,203 @@ const mix = (a: P, b: P, t: number): P => [
 const mid = (a: P, b: P) => mix(a, b, 0.5);
 const yaw = (a: P, b: P) => Math.atan2(a[1] - b[1], b[0] - a[0]);
 
+// South elevations facing the track, in artwork coordinates. A single set
+// of dimensions drives the flat fallback and the projecting WebGL trim.
+const elevations = {
+  east: {
+    width: 2048,
+    centers: [
+      1928, 1774, 1595, 1451, 1286, 1141, 996, 851, 706, 536, 388, 240, 92,
+    ],
+  },
+  main: {
+    width: 1620,
+    centers: Array.from({ length: 10 }, (_, i) => 1503 - 154 * i),
+  },
+};
+const casing = { left: 608, right: 1382, top: 61, base: 396, jamb: 32 };
+const nameplate = { left: 1669, bottom: 397, depth: 1.35, top: 38.55 };
+const openings = [108, 250, 403];
+function southElevation(c: HTMLCanvasElement, wing: keyof typeof elevations) {
+  const { width, centers } = elevations[wing];
+  const east = wing === "east";
+  c.width = width;
+  c.height = 512;
+  const ctx = c.getContext("2d")!;
+  function fill(
+    color: string | CanvasGradient,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+  // Small, repeatable variations in the stretcher bond and reflections.
+  let seed = 41;
+  function noise() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  const brick = document.createElement("canvas");
+  brick.width = 252;
+  brick.height = 84;
+  const mason = brick.getContext("2d")!;
+  mason.fillStyle = "#c5957b";
+  mason.fillRect(0, 0, brick.width, brick.height);
+  const tones = [
+    "#ae634b",
+    "#b46b55",
+    "#aa5c45",
+    "#b9684d",
+    "#a66149",
+    "#c26e50",
+  ];
+  for (let row = 0; row < 24; row++)
+    for (let col = -1; col < 28; col++) {
+      mason.fillStyle = tones[Math.floor(noise() * tones.length)];
+      mason.fillRect(col * 9 + (row % 2) * 4.5, row * 3.5, 8.4, 3.06);
+    }
+  ctx.fillStyle = ctx.createPattern(brick, "repeat")!;
+  ctx.fillRect(0, 0, width, 512);
+  const shade = ctx.createLinearGradient(0, 0, 0, 512);
+  shade.addColorStop(0, "#311e1e38");
+  shade.addColorStop(0.04, "#ffe9cd0d");
+  shade.addColorStop(0.77, "#5c3b2e04");
+  shade.addColorStop(1, "#2c222254");
+  fill(shade, 0, 0, width, 512);
+  // Narrow pale lintels and continuous precast sills on the brick bays.
+  for (const y of openings) {
+    for (const band of [y - 7, y + 69]) {
+      fill("#3f201c70", 0, band + 6, width, 5);
+      fill("#eee9dc", 0, band, width, 7);
+      fill("#fff7ec", 0, band, width, 1.5);
+    }
+  }
+  fill("#e7e3dc", 0, 0, width, 4);
+  fill("#aaa59c", 0, 500, width, 12);
+  if (east) {
+    const { left, bottom } = nameplate;
+    fill("#311e215e", left - 6, 0, width - left + 6, bottom + 7);
+    const ochre = ctx.createLinearGradient(0, 0, 0, bottom);
+    ochre.addColorStop(0, "#a18c58");
+    ochre.addColorStop(0.5, "#927d4b");
+    ochre.addColorStop(1, "#816d40");
+    fill(ochre, left, 0, width - left, bottom);
+    for (let x = left; x < width; x += 22) {
+      fill("#50432c90", x, 0, 1.6, bottom);
+      fill("#e8cf9038", x + 2, 0, 1.4, bottom);
+    }
+    for (const y of [99, 180, 240, 323, 394])
+      fill("#493b2ad4", left, y, width - left, 2);
+    // Raised letters occupy the same end bay in the fallback and 3D view.
+    ctx.save();
+    ctx.font = '900 40px "Noto Sans CJK KR","Malgun Gothic",sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.shadowColor = "#211d19";
+    ctx.shadowOffsetX = 2;
+    ctx.shadowOffsetY = 4;
+    ctx.shadowBlur = 4;
+    const label = "보성초등학교";
+    Array.from(label).forEach((letter, i) => {
+      const x = (width + left) / 2 + (i - 2.5) * 46;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#413934";
+      ctx.strokeText(letter, x, 41);
+      ctx.fillStyle = "#fffefa";
+      ctx.fillText(letter, x, 41);
+    });
+    ctx.restore();
+  }
+  for (let i = 0; i < centers.length; i++) {
+    const center = centers[i];
+    for (let floor = 0; floor < 3; floor++) {
+      const y = openings[floor],
+        x = center - 58;
+      const door =
+        floor === 2 && (east ? [0, 2, 4, 6, 8, 10].includes(i) : i % 3 === 0);
+      const gold = east && i < 2 && floor < 2;
+      fill(gold ? "#54452d" : "#683f36", x - 5, y - 5, 126, 78);
+      fill("#e4e6e3", x - 3, y - 2, 122, 72);
+      const view = ctx.createLinearGradient(x, y, x, y + 68);
+      const cool = noise() > 0.48;
+      view.addColorStop(0, cool ? "#516878" : "#697c86");
+      view.addColorStop(0.34, "#486070");
+      view.addColorStop(0.38, floor === 2 ? "#33414b" : "#72899f");
+      view.addColorStop(1, floor === 2 ? "#17222b" : "#455b6c");
+      fill(view, x, y, 116, 68);
+      for (let k = 0; k < 4; k++) {
+        const pane = x + k * 29;
+        fill(noise() > 0.56 ? "#cfd8d732" : "#0d17202e", pane, y, 28, 68);
+        if (noise() > 0.64) {
+          const stop = 8 + noise() * 26;
+          fill("#beb8a674", pane, y, 28, stop);
+          fill("#576268", pane, y + stop, 28, 2);
+        }
+        if (noise() > 0.48) {
+          ctx.fillStyle = "#17262b99";
+          ctx.beginPath();
+          ctx.moveTo(pane, y + 68);
+          for (let t = 0; t <= 28; t += 2)
+            ctx.lineTo(pane + t, y + 64 - 9 * Math.sin(t / 9) - noise() * 5);
+          ctx.lineTo(pane + 28, y + 68);
+          ctx.fill();
+        }
+        fill("#25323c98", pane + 1, y, 2, 68);
+        fill("#ecf0ef", pane - 1, y, 2.3, 68);
+      }
+      fill("#3d4950", x, y + 24, 116, 1.65);
+      fill("#e3e6e4", x, y + 21, 116, 3);
+      fill("#151e2a61", x, y, 116, 4);
+      if (door) {
+        fill("#d9d9d3", x + 72, y + 16, 48, 94);
+        fill("#15202d", x + 75, y + 19, 42, 91);
+        fill("#67757a", x + 75, y + 24, 42, 2);
+        fill("#c5b8aa", x + 78, y + 64, 2, 8);
+      }
+      if (floor < 2 && i % 2 === 0) {
+        fill("#493531", center + 13, y - 23, 9, 7);
+        fill("#dedacf", center + 14, y - 24, 8, 4);
+      }
+    }
+  }
+  if (east) {
+    const { left, right, top, base, jamb } = casing;
+    const frame = (x: number, y: number, w: number, h: number) => {
+      fill("#1b212ba8", x - 5, y + 5, w + 6, h + 2);
+      fill("#253c53", x, y, w, h);
+      for (let u = x + 18; u < x + w; u += 18) {
+        fill("#142735b0", u, y, 1.7, h);
+        fill("#69819870", u + 2, y, 1.4, h);
+      }
+      fill("#506477", x, y, w, 2);
+    };
+    frame(left, top, jamb, base - top);
+    frame(right - jamb, top, jamb, base - top);
+    frame(left, top, right - left, 48);
+    frame(left, base - 47, right - left, 47);
+    for (let n = 0; n < 5; n++)
+      for (const y of [85, 373]) {
+        fill("#131e2a", centers[n + 4] - 5, y, 10, 8);
+        fill("#e7dfcb", centers[n + 4] - 4, y, 8, 4);
+      }
+  } else {
+    const entrance = width * 0.76;
+    fill("#1c2b34", entrance - 138, 369, 276, 132);
+    for (let i = -3; i <= 3; i++)
+      fill("#c3c9c9", entrance + i * 41, 370, 3, 127);
+    fill("#273f56", entrance - 174, 310, 348, 47);
+    fill("#efede5", entrance - 174, 310, 348, 6);
+    fill("#ccc2b5", entrance - 170, 495, 340, 17);
+  }
+  // Narrow perimeter rail at the gravel strip.
+  for (let x = 2; x < width; x += 7) fill("#242728ad", x, 468, 1.45, 40);
+  for (let x = 2; x < width; x += 98) fill("#292c2d", x, 464, 3.2, 46);
+  for (const y of [467, 498]) fill("#272a2c", 0, y, width, 3);
+}
+
 // Derive the brick and tinted-glass finishes from the bundled garden illustrations.
 // The roof details, heights and elevations are visual estimates.
 export function wallSheet(photos: Photos, face: Skin) {
@@ -22,6 +219,12 @@ export function wallSheet(photos: Photos, face: Skin) {
   if (cached) return cached;
   const gym = face === "gym" || face === "gymEnd";
   const c = document.createElement("canvas");
+  if (face === "east" || face === "main") {
+    southElevation(c, face);
+    cache.set(face, c);
+    sheets.set(photos, cache);
+    return c;
+  }
   c.width = 1024;
   c.height = 512;
   const ctx = c.getContext("2d")!;
@@ -246,6 +449,8 @@ export function addBoseongBuildings(T: Three, campus: Group, photos: Photos) {
   reflected.wrapS = reflected.wrapT = T.MirroredRepeatWrapping;
   const glassFinish = new T.MeshLambertMaterial({ map: reflected });
   const materials = {
+    main: sheet("main"),
+    east: sheet("east"),
     front: sheet("front"),
     rear: sheet("rear"),
     west: sheet("west"),
@@ -281,17 +486,20 @@ export function addBoseongBuildings(T: Three, campus: Group, photos: Photos) {
         dz = 0,
       ) => box(color, point(dx, dz), h, w, thickness, d, az);
       const arches = gym && (s === 1 || s === 3);
-      const material = arches
-        ? materials.gym
-        : gym
-          ? materials.gymEnd
-          : rear
-            ? materials.rear
-            : west
-              ? materials.west
-              : materials.front;
+      const front = academic && s === 2;
+      const material = front
+        ? materials[name]
+        : arches
+          ? materials.gym
+          : gym
+            ? materials.gymEnd
+            : rear
+              ? materials.rear
+              : west
+                ? materials.west
+                : materials.front;
       const plane = new T.PlaneGeometry(l, height);
-      const repeats = arches ? 1 : Math.max(1, Math.round(l / 60));
+      const repeats = arches || front ? 1 : Math.max(1, Math.round(l / 60));
       const uv = plane.getAttribute("uv");
       for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * repeats);
       const wall = new T.Mesh(plane, material);
@@ -299,24 +507,164 @@ export function addBoseongBuildings(T: Three, campus: Group, photos: Photos) {
       const center = mid(a, b);
       wall.position.set(center[0], height / 2, center[1]);
       g.add(wall);
-      line(academic ? navy : ivory, a, b, height - 0.4, 1.9, 1.22);
-      line(0xe2e0d2, a, b, height + 0.6, 0.26, 1.52);
-      line(0xa0917f, a, b, 0.4, 0.8, 0.56);
-      if (!gym) {
-        const n = west ? 2 : 3;
-        for (let i = 1; i < n; i++)
-          line(i === 1 ? navy : ivory, a, b, (i * height) / n, 0.65, 1.08);
-        for (let i = 0; i <= repeats; i++)
-          trim(
-            academic ? navy : ivory,
-            (l * i) / repeats,
-            height / 2,
-            1.25,
-            height,
-            0.8,
-          );
+      if (!front) {
+        line(academic ? navy : ivory, a, b, height - 0.4, 1.9, 1.22);
+        line(0xe2e0d2, a, b, height + 0.6, 0.26, 1.52);
+        line(0xa0917f, a, b, 0.4, 0.8, 0.56);
+        if (!gym) {
+          const n = west ? 2 : 3;
+          for (let i = 1; i < n; i++)
+            line(i === 1 ? navy : ivory, a, b, (i * height) / n, 0.65, 1.08);
+          for (let i = 0; i <= repeats; i++)
+            trim(
+              academic ? navy : ivory,
+              (l * i) / repeats,
+              height / 2,
+              1.25,
+              height,
+              0.8,
+            );
+        }
       }
       if (academic && s === 2) {
+        const { width, centers } = elevations[name];
+        const sx = l / width;
+        const sy = height / 512;
+        const east = name === "east";
+        // A cropped region uses the wall's original texture, preserving
+        // registration between a projecting bay and its side reveals.
+        const projection = (
+          x: number,
+          y: number,
+          w: number,
+          h: number,
+          d: number,
+          tint: number,
+        ) => {
+          const middle = (x + w / 2) * sx;
+          const level = height - (y + h / 2) * sy;
+          trim(tint, middle, level, w * sx, h * sy, d, d / 2 - 0.035);
+          const panel = new T.PlaneGeometry(w * sx, h * sy);
+          const uv = panel.getAttribute("uv");
+          for (let i = 0; i < uv.count; i++) {
+            uv.setXY(
+              i,
+              (x + w * uv.getX(i)) / width,
+              1 - (y + h * (1 - uv.getY(i))) / 512,
+            );
+          }
+          const p = point(middle, d);
+          const pane = new T.Mesh(panel, materials[name]);
+          pane.rotation.y = az;
+          pane.position.set(p[0], level, p[1]);
+          g.add(pane);
+        };
+        const brickEnd = east ? nameplate.left * sx : l;
+        trim(0xd9d7ca, brickEnd / 2, height + 0.03, brickEnd, 0.32, 0.7);
+        for (const y of openings) {
+          for (const band of [y - 4, y + 72]) {
+            if (y === openings[2] && band > y) continue;
+            const end = y === openings[2] ? l : brickEnd;
+            trim(0xe5e1d8, end / 2, height - band * sy, end, 0.36, 0.41, 0.05);
+          }
+        }
+        for (let i = 0; i < centers.length; i++) {
+          const dx = centers[i] * sx;
+          for (const y of openings) {
+            if (y === openings[2] && !east && Math.abs(dx - l * 0.76) < 13)
+              continue;
+            if (y === openings[2] && (east ? i % 2 === 0 : i % 3 === 0))
+              continue;
+            const offset =
+              east && i < 2 && y !== openings[2] ? nameplate.depth : 0;
+            trim(
+              0xc3c4c0,
+              dx,
+              height - (y + 69) * sy,
+              123 * sx,
+              0.17,
+              0.5,
+              0.14 + offset,
+            );
+          }
+        }
+        // Lower railing, interrupted at the entrance. The solar roof
+        // parapet stays behind the reddish face except at the east end.
+        const rail = (start: number, end: number) => {
+          for (const y of [1.02, 3.04])
+            trim(0x3a3935, (end + start) / 2, y, end - start, 0.11, 0.13, 1.94);
+          const count = Math.ceil((end - start) / 6);
+          for (let i = 0; i <= count; i++)
+            trim(
+              0x46453f,
+              start + ((end - start) * i) / count,
+              1.56,
+              0.14,
+              3.12,
+              0.13,
+              1.94,
+            );
+        };
+        if (east) {
+          const { left, right, top, base, jamb } = casing;
+          const steel = 0x23384d;
+          projection(left, top + 48, jamb, base - top - 95, 0.95, steel);
+          projection(
+            right - jamb,
+            top + 48,
+            jamb,
+            base - top - 95,
+            0.95,
+            steel,
+          );
+          projection(left, top, right - left, 48, 0.97, steel);
+          projection(left, base - 47, right - left, 47, 0.97, steel);
+          const { left: x, bottom, depth, top: crest } = nameplate;
+          const w = (width - x) * sx;
+          projection(x, 0, width - x, bottom, depth, 0x887342);
+          trim(
+            0xa18c58,
+            l - w / 2,
+            (height + crest) / 2,
+            w,
+            crest - height,
+            depth + 4,
+            (depth - 4) / 2,
+          );
+          trim(
+            0x615b47,
+            l - w / 2,
+            crest,
+            w + 0.12,
+            0.21,
+            depth + 4.2,
+            (depth - 4) / 2,
+          );
+          trim(
+            0x6e5d3a,
+            l - w / 2,
+            height - bottom * sy,
+            w,
+            0.25,
+            depth + 0.08,
+            depth / 2,
+          );
+          for (let i = 1; i <= 16; i++)
+            trim(
+              0x726039,
+              (x + i * 22) * sx,
+              (height + crest) / 2,
+              0.062,
+              crest - height,
+              0.08,
+              depth,
+            );
+          rail(0, l - 3.6);
+        } else {
+          rail(0, l * 0.76 - 12);
+          rail(l * 0.76 + 12, l);
+        }
+
         function glazing(
           dx: number,
           dy: number,
@@ -350,33 +698,21 @@ export function addBoseongBuildings(T: Three, campus: Group, photos: Photos) {
             trim(0xacc3c3, x, y, 18, 0.18, 0.21, 1.02);
           for (const d of [-1, 1])
             trim(0xb3c5c1, x + d * 0.41, 5.6, 0.13, 1.91, 0.14, 1.38);
-        } else {
-          const x = l * 0.062;
-          trim(glass, x, 18, 14, 33, 1.79, 0.29);
-          glazing(x, 18, 13.7, 32.6, 1.218);
-          for (let j = 0; j < 7; j++)
-            trim(0xc3c9c6, x - 6 + j * 2, 18, 0.21, 33, 0.17, 1.23);
-          for (let j = 0; j < 9; j++)
-            trim(0xb7c6cc, x, 3 + j * 3.8, 14, 0.17, 0.22, 1.26);
-          for (const d of [-1, 1]) trim(navy, x + d * 7, 18, 0.69, 34, 2, 0.89);
-          trim(navy, x, 34.8, 15, 0.9, 2, 0.98);
         }
-        const span = l * 0.21,
-          at = name === "main" ? l * 0.25 : l * 0.77;
-        trim(navy, at, 12.6, span + 1, 2.9, 3.7, 1.2);
-        trim(glass, at, 19, span, 10.2, 3.6, 1.2);
-        glazing(at, 19, span - 0.3, 9.8, 3.043);
-        for (const h of [16, 22]) trim(0xa4b0a7, at, h, span, 0.16, 0.34, 3.01);
-        for (let j = 0; j <= 10; j++)
-          trim(0xd7dbd4, at + (j / 10 - 0.5) * span, 19, 0.28, 10, 0.28, 3.1);
-        trim(ivory, at, 24, span + 1, 1.2, 4.1, 1.15);
-        trim(0xc07854, at, 26, span, 2.8, 3.7, 1.2);
-        trim(navy, at, 27.7, span + 0.3, 0.82, 4, 1.1);
-        if (name === "east") {
-          trim(0xc59343, l * 0.56, 13.45, 20, 4.5, 0.85, 0.6);
-          for (let i = -5; i <= 5; i++)
-            trim(0xe4b45d, l * 0.56 + i * 1.8, 13.45, 0.14, 4.45, 0.29, 1.09);
-        }
+      }
+      if (name === "east" && s === 1) {
+        // The sign fascia turns the corner for a short distance only.
+        const y = height * (1 - nameplate.bottom / 512);
+        trim(
+          0x927c4c,
+          4.3,
+          (nameplate.top + y) / 2,
+          8.6,
+          nameplate.top - y,
+          1.45,
+          0.05,
+        );
+        trim(0x665a3d, 4.3, nameplate.top, 8.6, 0.19, 1.57, 0.05);
       }
       if (gym && s === 1) {
         cap(
@@ -480,7 +816,14 @@ export function addBoseongBuildings(T: Three, campus: Group, photos: Photos) {
           box(0xb2b6ba, p, height + 1.55, 5.34, 3.1, 4.3, az);
           box(0x455562, p, height + 3.15, 4.24, 0.12, 3.64, az);
         }
-        line(0xa5a0b9, sw, se, height + 0.8, 0.55, 1.62);
+        line(
+          0xafb4b8,
+          roofPoint(0, 0.951),
+          roofPoint(1, 0.951),
+          height + 0.55,
+          0.35,
+          0.75,
+        );
       } else if (rear) {
         box(0xd3cfc6, world(-33, -76), 17, 27.6, 34, 24);
         box(0xe9e5d9, world(-33, -76), 34.2, 28.4, 0.64, 24.8);

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { isGravel, palette, type GardenItem } from "@/lib/florist";
+import { isGravel, palette, sizeLimit, type GardenItem } from "@/lib/florist";
 import s from "./PlantSizeControls.module.css";
 
 type Props = {
@@ -9,9 +9,17 @@ type Props = {
   item: GardenItem;
   onSize: (size: number) => void;
   orbit?: boolean;
+  rooted?: boolean;
 };
 
-export function PlantSizeControls({ x, y, item, onSize, orbit }: Props) {
+export function PlantSizeControls({
+  x,
+  y,
+  item,
+  onSize,
+  orbit,
+  rooted,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [box, measure] = useState({ w: 0, h: 0, width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -54,6 +62,8 @@ export function PlantSizeControls({ x, y, item, onSize, orbit }: Props) {
   }
 
   const size = Math.round(item.size * 100);
+  const max = sizeLimit(item.kind, rooted);
+  const step = max > 60 ? 5 : 2;
   const visible =
     w > 0 && x >= 0 && x <= 1 && y >= 0 && y <= 1 && !isGravel(item.kind);
   return (
@@ -69,7 +79,7 @@ export function PlantSizeControls({ x, y, item, onSize, orbit }: Props) {
         type="button"
         aria-label="크기 줄이기"
         disabled={size <= 10}
-        onClick={() => onSize(Math.max(10, size - 2) / 100)}
+        onClick={() => onSize(Math.max(10, size - step) / 100)}
       >
         −
       </button>
@@ -79,8 +89,8 @@ export function PlantSizeControls({ x, y, item, onSize, orbit }: Props) {
       <button
         type="button"
         aria-label="크기 키우기"
-        disabled={size >= 60}
-        onClick={() => onSize(Math.min(60, size + 2) / 100)}
+        disabled={size >= max}
+        onClick={() => onSize(Math.min(max, size + step) / 100)}
       >
         +
       </button>

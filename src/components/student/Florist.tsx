@@ -42,6 +42,7 @@ import {
   sections,
   isGravel,
   defaultSize,
+  sizeLimit,
   elementCount,
   removeItem,
   type GardenItem,
@@ -118,7 +119,9 @@ function useGardenViews(
               y,
               w,
               h,
-              items: saved.items.filter((item) => fits(prepared[i], item)),
+              items: saved.items.filter((item) =>
+                fits(prepared[i], item, true),
+              ),
             },
           },
         ];
@@ -488,7 +491,7 @@ export default function Florist({
       y,
       w,
       h,
-      items: saved.items.filter((t) => fits(zones[saved.place], t)),
+      items: saved.items.filter((t) => fits(zones[saved.place], t, sceneTour)),
     };
   });
   // A teacher can link straight to a direction in the public practice tour.
@@ -606,7 +609,7 @@ export default function Florist({
     note("");
   }
   function allowed(place: number, t: GardenItem) {
-    return tour ? onGround(place, t) : fits(zones[place], t);
+    return tour ? onGround(place, t) : fits(zones[place], t, sceneTour);
   }
   const [ratio, resize] = useState(1.6);
   const chosen = d.items[active];
@@ -751,7 +754,7 @@ export default function Florist({
           : previous?.place === i
             ? tour
               ? expandPlan(previous).items
-              : previous.items.filter((t) => fits(zones[i], t))
+              : previous.items.filter((t) => fits(zones[i], t, sceneTour))
             : [],
     });
   }
@@ -877,10 +880,10 @@ export default function Florist({
       const item: GardenItem = {
         ...p,
         kind,
-        size: painting ? width : defaultSize(kind),
+        size: painting ? width : defaultSize(kind, sceneTour),
       };
       if (!painting)
-        while (!fits(zones[d.place], item) && item.size > 0.1)
+        while (!fits(zones[d.place], item, sceneTour) && item.size > 0.1)
           item.size = Math.max(0.1, item.size - 0.03);
       if (!allowed(d.place, item)) {
         note("화단 안쪽을 눌러 주세요.");
@@ -1500,6 +1503,9 @@ export default function Florist({
               />
             ) : inOrbit ? (
               <OrbitEditor
+                fieldStart={
+                  practiceScenes && openOrbit && query.get("spot") === "field"
+                }
                 ref={orbit}
                 boseong={boseong}
                 {...edit}
@@ -1663,6 +1669,7 @@ export default function Florist({
                 </div>
                 {editing && !tour && chosen && !isGravel(chosen.kind) && (
                   <PlantSizeControls
+                    rooted={sceneTour}
                     x={
                       (d.x + chosen.x * d.w - (zoom ? vx : 0)) / (zoom ? vw : 1)
                     }
@@ -1706,7 +1713,7 @@ export default function Florist({
                     type="number"
                     inputMode="numeric"
                     min="10"
-                    max="60"
+                    max={sizeLimit(chosen.kind, sceneTour)}
                     step="1"
                     defaultValue={Math.round(chosen.size * 100)}
                     onKeyDown={(e) => {
@@ -1724,7 +1731,7 @@ export default function Florist({
                       field.value = String(current);
                       if (!Number.isFinite(value)) return;
                       const next = Math.min(
-                        60,
+                        sizeLimit(chosen.kind, sceneTour),
                         Math.max(10, Math.round(value)),
                       );
                       if (next !== current) edit.onSize(next / 100);

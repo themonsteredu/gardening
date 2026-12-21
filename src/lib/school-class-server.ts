@@ -1,3 +1,5 @@
+import {isGardenScene} from "./scene-packs";
+import {zonePhoto} from "./school-layout";
 import {design,fits,quota,type Seat} from "./florist";
 import { isGroundPlan, onGround, tourZones } from "./campus-tour";
 import {z} from "zod";
@@ -183,8 +185,8 @@ export async function gardenRoom(request:Request){
  if(plan){
   if(!mine||!plan.items.length||plan.place!==zone)throw new HttpError(400,"선택한 구역을 확인해 주세요.");
   if(project.campusTour==="bongsun-v1"&&isGroundPlan(plan)){
-   if(!plan.items.every(t=>onGround(zone,t)))throw new HttpError(400,"사진 속 바닥에 재료를 놓아 주세요.");
-  } else if((["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])||!plan.items.every(t=>fits(bounds,t))){
+   if(!plan.items.every(t=>t.size<=0.6 && onGround(zone,t)))throw new HttpError(400,"사진 속 바닥에 재료를 놓아 주세요.");
+  } else if((["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])||!plan.items.every(t=>fits(bounds,t,isGardenScene(zonePhoto(project.campusModel,zone))))){
    throw new HttpError(400,"정원 경계 안에 재료를 놓아 주세요.");
   }
  }
