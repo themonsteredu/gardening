@@ -1,5 +1,5 @@
 import type { CampusModel } from "./campus-model";
-import type { Plan, Seat, Zone } from "./florist";
+import type { Plan, Zone } from "./florist";
 import type { BoseongOrbit } from "./boseong-orbit";
 
 export type GardenFilmProps = {
@@ -11,32 +11,6 @@ export type GardenFilmProps = {
   /** Only photo-based schools need the campus here. */
   campus?: CampusModel;
 };
-
-export function teamFilmPlans(
-  seats: Seat[],
-  team: number,
-  current: Plan,
-  reserved?: number,
-) {
-  const byPlace = new Map<number, Plan>();
-  for (const member of seats) {
-    const plan = member.plan;
-    if (
-      member.seat === team &&
-      plan &&
-      member.zone === plan.place &&
-      plan.items.length
-    )
-      byPlace.set(plan.place, plan);
-  }
-  // Never insert a stale local draft from another reservation. An empty
-  // current bed also overrides the last copy received from the server.
-  if (reserved === current.place) {
-    if (current.items.length) byPlace.set(current.place, current);
-    else byPlace.delete(current.place);
-  }
-  return [...byPlace.values()].sort((a, b) => a.place - b.place);
-}
 
 export const filmRate = 24;
 

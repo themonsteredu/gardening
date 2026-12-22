@@ -1,3 +1,4 @@
+import { classCodePattern } from "@/lib/class-code";
 import { isGardenScene } from "@/lib/scene-packs";
 import sharp from "sharp";
 import { zonePhoto } from "@/lib/school-layout";
@@ -34,7 +35,7 @@ import {
 
 export const maxDuration = 120;
 const schema = z.object({
-  code: z.string().regex(/^[A-Z0-9]{6,10}$/),
+  code: z.string().regex(classCodePattern),
   session: z.string().uuid(),
   plan: design,
 });
@@ -120,7 +121,7 @@ export async function POST(req: Request) {
   const id = code + ":" + session;
   let reserved = false;
   try {
-    const { project } = await (await readSchoolClass(code)).json();
+    const { project } = await (await readSchoolClass(code, req)).json();
     const tour =
       project?.campusTour === "bongsun-v1" && project?.sharedClass === true;
     const photo = zonePhoto(project?.campusModel, d.place);

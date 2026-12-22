@@ -4,8 +4,8 @@ export const runtime = "nodejs";
 
 type Context = { params: Promise<{ code: string }> };
 
-export async function GET(_request: Request, context: Context) {
-  try { return await listSchoolWorks((await context.params).code); }
+export async function GET(request: Request, context: Context) {
+  try { return await listSchoolWorks((await context.params).code, request); }
   catch (error) { return classError(error); }
 }
 

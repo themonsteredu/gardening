@@ -1,5 +1,8 @@
 "use client";
 import { TeamGardens } from "./TeamGardens";
+import { TeacherFilms } from "./teacher/TeacherFilms";
+import { CLASS_HISTORY_KEY, readSchoolClasses } from "@/lib/campus-model";
+import { useBrowserStorageValue } from "@/lib/use-browser-storage";
 import { useState, useEffect, useRef } from "react";
 import {
   clipZone,
@@ -260,18 +263,27 @@ export function ZoneSetup({
     </div>
   );
 }
-export function ClassMap({ project }: { project: SchoolProject }) {
-  const { seats, error } = useRoom(project.classCode);
+export function ClassMap({ project, teacherKey }: { project: SchoolProject; teacherKey?: string }) {
+  const { seats, error, reload } = useRoom(project.classCode);
+  const history = useBrowserStorageValue("local", CLASS_HISTORY_KEY);
+  const key = teacherKey ?? readSchoolClasses(history).find(item => item.code === project.classCode)?.teacherKey;
+  const [picked, select] = useState<number>();
+  const team = picked ?? (seats.length ? Math.min(...seats.map(seat => seat.seat)) : 0);
   if (!project.zones) return null;
   const tour = project.campusTour === "bongsun-v1";
   return (
     <div style={{ minWidth: 0, margin: "16px 0" }}>
-      <h3>
-        모둠별 학교 정원 · {seats.length}명 참여 ·{" "}
-        {seats.filter((v) => v.plan?.items.length).length}명 제출
-      </h3>
-      {error && <p role="alert">{error}</p>}
+      <TeacherFilms
+        project={project}
+        teacherKey={key}
+        seats={seats}
+        error={error}
+        reload={reload}
+        team={team}
+        select={select}
+      />
       <TeamGardens
+        teacherChoice={{ team, select }}
         seats={seats}
         layout={project.campusModel?.layout}
         names={tour ? undefined : project.zones.map((v) => v.name)}

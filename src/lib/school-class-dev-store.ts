@@ -1,3 +1,4 @@
+import { classCodePattern } from "./class-code";
 import { createHash, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -47,7 +48,7 @@ export async function runLocalSchoolCommand(
   if (process.env.VERCEL || !["development", "test"].includes(process.env.NODE_ENV)) {
     throw new Error("로컬 수업 저장소는 개발 환경에서만 사용할 수 있습니다.");
   }
-  if (!/^[A-Z0-9]{6,10}$/.test(code)) return { status: 400 };
+  if (!classCodePattern.test(code)) return { status: 400 };
 
   const folder = path.join(directory, code);
   const classFile = path.join(folder, "class.json");

@@ -1,7 +1,9 @@
 import type { SchoolProject, StudentSession } from "@/domain/models";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
 
-export const DEMO_CLASS_CODE = "GARDEN24";
+import { DEMO_CODE, PRACTICE_CODE } from "@/lib/class-code";
+
+export const DEMO_CLASS_CODE = DEMO_CODE;
 
 export const DEMO_PROJECT: SchoolProject = {
   id: "project-demo-garden",
@@ -20,7 +22,7 @@ export const DEMO_PROJECT: SchoolProject = {
 export const BONGSUN_PRACTICE_PROJECT: SchoolProject = {
   ...DEMO_PROJECT,
   id: "practice-bongsun-garden",
-  classCode: "BONGSUN3D",
+  classCode: PRACTICE_CODE,
   schoolName: "봉선중학교",
   className: "개인 연습",
   title: "봉선중학교 본관과 뒤뜰 꾸미기",

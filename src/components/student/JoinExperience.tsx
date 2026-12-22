@@ -7,7 +7,8 @@ import { AppHeader } from "@/components/AppHeader";
 import { PlanPreview } from "@/components/PlanPreview";
 import { BONGSUN_PRACTICE_PROJECT, DEMO_CLASS_CODE, DEMO_PROJECT } from "@/data/demo-project";
 import type { SchoolProject, StudentLandscapeDesign, StudentSession } from "@/domain/models";
-import { normalizeClassCode } from "@/lib/class-code";
+import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
+import { ClassCodeInput } from "./ClassCodeInput";
 import { getStudentWorkEditKey } from "@/lib/student-work-key";
 import { getSchoolSceneVersion } from "@/lib/sample-school";
 import {
@@ -23,6 +24,7 @@ const missingClass = "수업 코드를 찾지 못했습니다. 선생님이 공�
 
 async function loadSharedProject(code: string, signal?: AbortSignal): Promise<SchoolProject> {
   const response = await fetch("/api/school-classes/" + encodeURIComponent(code), { cache: "no-store", signal });
+  if (response.status === 429) throw new Error("수업 코드를 여러 번 입력했어요. 잠시 후 다시 시도해 주세요.");
   if (!response.ok) throw new Error(response.status === 404 ? missingClass : "수업 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.");
   const { project } = await response.json() as { project: SchoolProject };
   if (!project?.id || project.classCode !== code) throw new Error(missingClass);
@@ -41,18 +43,13 @@ export function JoinExperience({ bongsunPreset, initialCode = "" }: { bongsunPre
   const previewProject = linkedProject?.classCode === classCode ? linkedProject : null;
 
   useEffect(() => {
-    if (!initialCode || initialCode === DEMO_CLASS_CODE || initialCode === BONGSUN_PRACTICE_PROJECT.classCode) return;
+    if (!isClassCodeValid(initialCode) || initialCode === DEMO_CLASS_CODE || initialCode === BONGSUN_PRACTICE_PROJECT.classCode) return;
     const controller = new AbortController();
     loadSharedProject(initialCode, controller.signal)
       .then(project => { if (!controller.signal.aborted) setLinkedProject(project); })
       .catch(() => { /* Submission retries the lookup and displays a relevant error. */ });
     return () => controller.abort();
   }, [initialCode]);
-
-  function fillDemoCode() {
-    setClassCode(bongsunPreset ? BONGSUN_PRACTICE_PROJECT.classCode : DEMO_CLASS_CODE);
-    setError(null);
-  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     if (busy) { event.preventDefault(); return; }
@@ -159,28 +156,22 @@ export function JoinExperience({ bongsunPreset, initialCode = "" }: { bongsunPre
           </div>
 
           <form onSubmit={submit} noValidate>
-            <div className="form-field">
-              <label htmlFor="class-code"><span>수업 코드</span></label>
-              <div className="code-input-wrap">
-                <input
-                  id="class-code"
-                  aria-describedby="class-code-help"
-                  autoFocus={!bongsunPreset && !initialCode}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  inputMode="text"
-                  maxLength={10}
-                  placeholder="예: GARDEN24"
-                  value={classCode}
-                  onChange={(event) => {
-                    setClassCode(normalizeClassCode(event.target.value));
-                    setError(null);
-                  }}
-                />
-                {!initialCode && <button type="button" onClick={fillDemoCode}>{bongsunPreset ? "연습 코드" : "데모 코드"}</button>}
-              </div>
-              <small id="class-code-help">{isBongsunPractice ? "이 코드는 어느 기기에서나 봉선중 개인 연습을 열어요." : "선생님이 화면에 보여준 영문·숫자 코드를 입력하세요."}</small>
-            </div>
+            <ClassCodeInput
+              id="class-code"
+              label="수업 코드"
+              autoFocus={!bongsunPreset && !initialCode}
+              value={classCode}
+              disabled={busy}
+              onChange={(code) => {
+                setClassCode(code);
+                setError(null);
+              }}
+              hint={isBongsunPractice ? "이 코드는 어느 기기에서나 봉선중 개인 연습을 열어요." : undefined}
+              demo={initialCode ? undefined : {
+                code: bongsunPreset ? BONGSUN_PRACTICE_PROJECT.classCode : DEMO_CLASS_CODE,
+                label: bongsunPreset ? "연습 코드" : "데모 코드",
+              }}
+            />
 
             <div className="form-field">
               <label htmlFor="student-nickname"><span>이름 또는 닉네임</span></label>
