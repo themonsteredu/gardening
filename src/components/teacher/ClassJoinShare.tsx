@@ -32,7 +32,7 @@ export function ClassJoinShare({ code }: { code: string }) {
   return <div className={styles.share}>
     {qr && <svg role="img" aria-label="이 반의 학생 입장 QR 코드" viewBox={`0 0 ${qr.size} ${qr.size}`}
       width="168" height="168" shapeRendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d={qr.path} fill="#14281f"/></svg>}
-    <div><p>학생 입장 코드</p><strong className={styles.code}>{code}</strong><p>태블릿으로 QR을 찍고 닉네임을 입력하세요.</p>
+    <div><p>학생 입장 코드</p><strong className={styles.code}>{code}</strong><p>{code.length === 4 ? "숫자 4자리를 입력하거나 QR을 찍고 닉네임을 적어 주세요." : "이전 코드로 입장하거나 QR을 찍고 닉네임을 적어 주세요."}</p>
       <div className={styles.actions}>
         {url && <a className="button button--quiet" href={url}>학생 입장 링크</a>}
         <button type="button" className="button button--quiet" disabled={!url} onClick={copyLink}>링크 복사</button>

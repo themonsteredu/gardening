@@ -1863,7 +1863,7 @@ textarea:focus-visible {
 
 .join-form-heading p {
   color: var(--forest-700);
-  font-size: 0.59rem;
+  font-size: 0.84rem;
   font-weight: 700;
 }
 
@@ -1886,29 +1886,101 @@ textarea:focus-visible {
   display: block;
   margin-top: 0.4rem;
   color: var(--ink-500);
-  font-size: 0.59rem;
+  font-size: 0.84rem;
 }
 
-.code-input-wrap {
-  display: flex;
+.join-form-panel form .form-field,
+.class-code-field {
+  min-width: 0;
 }
 
-.code-input-wrap input {
-  border-radius: 3px 0 0 3px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.join-form-panel form label > span,
+.join-form-panel input#student-nickname {
+  font-size: 16px;
 }
 
-.code-input-wrap button {
-  min-width: 82px;
-  border: 1px solid #cdd4cd;
-  border-left: 0;
-  border-radius: 0 3px 3px 0;
-  color: var(--forest-800);
-  background: var(--sage-50);
-  cursor: pointer;
-  font-size: 0.62rem;
+.class-code-field input[type="text"][inputmode] {
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  border: 1px solid #91b4a4;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 19px;
   font-weight: 700;
+  letter-spacing: 0.07em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--forest-900);
+}
+
+.class-code-field input[type="text"][inputmode="numeric"] {
+  font-size: 28px;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+}
+
+.class-code-field input::placeholder {
+  color: #597268;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.class-code-field > small {
+  display: block;
+  margin-top: 8px;
+  color: var(--ink-700);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.class-code-field > small[role="alert"] {
+  color: var(--danger);
+}
+
+.class-code-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.class-code-field .class-code-options button {
+  border: 0;
+  min-height: 44px;
+  padding: 4px 0;
+  color: var(--forest-700);
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.join-form-panel .class-code-field {
+  margin-bottom: -0.8rem;
+}
+
+.garden-submission {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  margin: 0 0 16px;
+  border-radius: 12px;
+  background: #e6f4eb;
+  color: var(--forest-800);
+  line-height: 1.6;
+  font-size: 15px;
+}
+
+.garden-submission strong {
+  display: block;
+  font-size: 17px;
 }
 
 .form-error {
@@ -1927,7 +1999,7 @@ textarea:focus-visible {
 }
 
 .join-help p {
-  font-size: 0.66rem;
+  font-size: 0.95rem;
   font-weight: 700;
 }
 
@@ -1935,7 +2007,7 @@ textarea:focus-visible {
   display: block;
   margin-top: 0.35rem;
   color: var(--ink-500);
-  font-size: 0.59rem;
+  font-size: 0.84rem;
   line-height: 1.55;
 }
 
@@ -1943,7 +2015,7 @@ textarea:focus-visible {
   display: inline-block;
   margin-top: 1rem;
   color: var(--forest-700);
-  font-size: 0.63rem;
+  font-size: 0.875rem;
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -2966,6 +3038,7 @@ textarea:focus-visible {
 
   .join-layout {
     grid-template-columns: 1fr;
+    min-height: 0;
   }
 
   .join-intro {
@@ -2982,7 +3055,9 @@ textarea:focus-visible {
   }
 
   .join-form-panel {
+    grid-row: 1;
     width: min(620px, calc(100% - 3rem));
+    margin: 1.25rem auto;
   }
 
   .briefing-layout {

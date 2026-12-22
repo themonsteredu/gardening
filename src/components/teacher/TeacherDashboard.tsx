@@ -160,7 +160,7 @@ export function TeacherDashboard() {
             </div>
           </div>
           <div className="class-code-block">
-            <small>학생 입장 코드</small>
+            <small>{project.sharedClass ? "학생 입장 코드" : "이 기기의 연습 코드"}</small>
             <strong>{project.classCode}</strong>
             <button type="button" onClick={copyClassCode}>
               {copied ? "복사됨" : "코드 복사"}

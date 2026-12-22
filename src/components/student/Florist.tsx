@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { boseongOrbit } from "@/lib/boseong-orbit";
 import { gardenSceneIndex, isGardenScene } from "@/lib/scene-packs";
 import { GardenFilm } from "./GardenFilm";
-import { teamFilmPlans } from "@/lib/garden-film-script";
+import { ClassCodeInput } from "./ClassCodeInput";
 import { SurveyOrbit } from "./SurveyOrbit";
 import { SchoolMap } from "@/components/SchoolMap";
 import { zonePhoto, type SchoolLayout } from "@/lib/school-layout";
@@ -19,7 +19,7 @@ import {
 } from "@/components/PhotoSphere";
 import { PlantSizeControls } from "@/components/PlantSizeControls";
 import { GardenColors } from "./GardenColors";
-import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
+import { isClassCodeValid } from "@/lib/class-code";
 import { CampusWalk, PlantedItems } from "@/components/CampusWalk";
 import {
   sceneUrl,
@@ -653,6 +653,7 @@ export default function Florist({
     );
   }
   function update(p: Partial<Plan>) {
+    if (busy) return;
     const value = { ...d, ...p };
     if (!value.items.every((t) => allowed(value.place, t))) {
       note("재료가 경계를 벗어나요. 안쪽으로 옮기거나 크기를 줄여 주세요.");
@@ -697,7 +698,7 @@ export default function Florist({
   );
   const room = useRoom(shared ? project.classCode : undefined, editKey);
   const [teamChoice, pickTeam] = useState<number>();
-  const [savedBed, markSaved] = useState<Plan>();
+  const [submitted, markSubmitted] = useState(false);
   const [locked, lock] = useState<{ team: number; zone: number }>();
   const mine = room.seats.find((v) => v.mine);
   // A reservation is immediate. Keep it pinned during the next room refresh,
@@ -718,11 +719,6 @@ export default function Florist({
     () => otherBeds.map(({ plan }) => plan),
     [otherBeds],
   );
-  const filmPlans = shared
-    ? team === undefined
-      ? []
-      : teamFilmPlans(room.seats, team, d, taken)
-    : [d, ...otherPlans];
   const occupant = (zone: number) => teamMembers.find((v) => v.zone === zone);
   const needsTeam = shared && team === undefined;
   const selection = tour ? explore : (taken ?? explore);
@@ -805,29 +801,8 @@ export default function Florist({
     go(1);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
-  async function shareBed() {
-    if (busy || team === undefined || taken !== d.place || !d.items.length)
-      return;
-    wait(true);
-    note("");
-    try {
-      await requestRoom({
-        code: project.classCode,
-        editKey,
-        nickname,
-        team,
-        zone: d.place,
-        plan: d,
-      });
-      markSaved(d);
-      room.reload();
-    } catch (e) {
-      note(e instanceof Error ? e.message : "모둠에 저장하지 못했어요.");
-    } finally {
-      wait(false);
-    }
-  }
   async function proceed(target?: number, overview = false) {
+    if (busy) return;
     const nextPlace = step === 0 ? (target ?? selection) : d.place;
     if (step === 3) {
       openKit();
@@ -835,10 +810,11 @@ export default function Florist({
     }
     if (shared && (step === 0 || step === 1)) {
       if (team === undefined || unavailable(nextPlace)) return;
+      if (step === 1 && (taken !== d.place || !d.items.length)) return;
       wait(true);
       note("");
       try {
-        await requestRoom({
+        const response = await requestRoom({
           code: project.classCode,
           editKey,
           nickname,
@@ -846,9 +822,15 @@ export default function Florist({
           zone: nextPlace,
           plan: step === 1 ? d : undefined,
         });
+        if (step === 1) {
+          if (!response?.saved) throw Error("제출을 확인하지 못했어요. 다시 시도해 주세요.");
+          markSubmitted(true);
+        }
         lock({ team, zone: nextPlace });
       } catch (e) {
-        note(e instanceof Error ? e.message : "다시 시도해 주세요.");
+        note(e instanceof Error && /[가-힣]/.test(e.message)
+          ? e.message
+          : "연결을 확인하고 다시 시도해 주세요. 내 배치는 그대로예요.");
         return;
       } finally {
         wait(false);
@@ -1313,6 +1295,26 @@ export default function Florist({
           )}
       </div>
       {chooseTeam}
+      {shared && submitted && step >= 2 && team !== undefined && (
+        <div className="garden-submission">
+          <div role="status">
+            <strong>{team + 1}모둠 · {letters[d.place]}구역 배치를 제출했어요.</strong>
+            선생님이 친구들의 배치를 모아 우리 모둠 영상을 만들어요.
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              note("");
+              toggle(false);
+              go(1);
+              window.scrollTo({ top: 0, behavior: "instant" });
+            }}
+          >
+            배치 수정하기
+          </button>
+        </div>
+      )}
       {sceneTour && layout && step === 0 ? (
         <GardenTour
           layout={layout}
@@ -1730,43 +1732,15 @@ export default function Florist({
                   ))}
               </div>
             )}
-            {shared &&
-              step === 1 &&
-              team !== undefined &&
-              (tour || boseong || survey) && (
-                <div className={s.shareBed}>
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      !d.items.length ||
-                      taken !== d.place ||
-                      savedBed === d
-                    }
-                    onClick={() => void shareBed()}
-                  >
-                    {savedBed === d
-                      ? "모둠에 저장했어요"
-                      : "내 화단 모둠에 저장"}
-                  </button>
-                  <span role="status">
-                    {room.error ||
-                      "내 화단과 같은 모둠 친구들이 저장한 화단을 영상에 담아요."}
-                  </span>
-                </div>
-              )}
-            {step >= 1 &&
-              (tour || boseong || survey) &&
-              (!shared || team !== undefined) && (
-                <GardenFilm
-                  school={tour ? "봉선중학교" : project.schoolName}
-                  team={shared ? team : undefined}
-                  plans={filmPlans}
-                  zones={zones}
-                  rig={boseong}
-                  campus={tour || boseong ? undefined : survey}
-                />
-              )}
+            {!project.sharedClass && step >= 1 && (tour || boseong || survey) && (
+              <GardenFilm
+                school={tour ? "봉선중학교" : project.schoolName}
+                plans={[d, ...otherPlans]}
+                zones={zones}
+                rig={boseong}
+                campus={tour || boseong ? undefined : survey}
+              />
+            )}
             {interactive && error && <p role="alert">{error}</p>}
             {editing && chosen && !isGravel(chosen.kind) && (
               <div
@@ -2041,12 +2015,11 @@ export default function Florist({
                   </button>
                 </div>
                 <div className={s.aiHint}>
-                  <strong>다음 단계 · AI 색 분석</strong>
+                  <strong>{shared ? "배치를 제출하면 AI 색 분석으로 넘어가요." : "다음 단계 · AI 색 분석"}</strong>
                   <p>
-                    내가 놓은 재료에서 대표 색을 찾아요.{" "}
-                    {canAI
-                      ? "AI로 정원의 빛과 그림자를 자연스럽게 맞춰 봐요."
-                      : "수업 코드로 AI 시안도 만들 수 있어요."}
+                    {shared
+                      ? "선생님이 우리 모둠의 배치를 모아 영상을 만들어요. 수정했다면 다시 제출해 주세요."
+                      : "내가 놓은 재료에서 대표 색을 찾아요. 수업 코드로 AI 시안도 만들 수 있어요."}
                   </p>
                 </div>
               </>
@@ -2076,21 +2049,16 @@ export default function Florist({
                     }}
                   >
                     {!canAI && (
-                      <label>
-                        봉선중학교 수업 코드
-                        <input
-                          type="text"
-                          placeholder="수업 코드 입력"
-                          autoCapitalize="characters"
-                          maxLength={10}
-                          value={aiCode}
-                          disabled={busy}
-                          onChange={(e) => {
-                            typeCode(normalizeClassCode(e.target.value));
-                            note("");
-                          }}
-                        />
-                      </label>
+                      <ClassCodeInput
+                        id="practice-class-code"
+                        label="봉선중학교 수업 코드"
+                        value={aiCode}
+                        disabled={busy}
+                        onChange={(code) => {
+                          typeCode(code);
+                          note("");
+                        }}
+                      />
                     )}
                     <p>
                       {!canAI
@@ -2189,7 +2157,7 @@ export default function Florist({
                 disabled={
                   busy ||
                   (missing && !tourEditor) ||
-                  (editing && !d.items.length) ||
+                  (editing && (!d.items.length || (shared && taken !== d.place))) ||
                   (step === 0 && unavailable(selection))
                 }
                 onClick={() => void proceed()}
@@ -2197,7 +2165,13 @@ export default function Florist({
                 {
                   [
                     "이 구역 꾸미기",
-                    canAI ? "AI 분석·시안으로" : "AI로 색 분석하기",
+                    shared
+                      ? busy
+                        ? "제출 중…"
+                        : submitted || mine?.plan
+                          ? "수정한 배치 다시 제출하기"
+                          : "최종 배치 제출하기"
+                      : canAI ? "AI 분석·시안으로" : "AI로 색 분석하기",
                     "유리병에 담기",
                     "색모래 쌓기",
                   ][step]

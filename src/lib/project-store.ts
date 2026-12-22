@@ -1,3 +1,4 @@
+import { normalizeClassCode } from "./class-code";
 import { DEMO_PROJECT } from "@/data/demo-project";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
 import type { AutoSiteBackground, EstimatedBuildingFootprint, LandscapeGalleryEntry, MiniGardenKit, SchoolProject, SiteImage, StudentLandscapeDesign, StudentMiniGardenDesign } from "@/domain/models";
@@ -34,7 +35,9 @@ export function getStudentMiniGardenDesignStorageKey(sessionId: string): string 
 export function parseStoredProject(value: string | null): SchoolProject {
   if (!value) return DEMO_PROJECT;
   try {
-    return JSON.parse(value) as SchoolProject;
+    const project = JSON.parse(value) as SchoolProject;
+    if (!project.sharedClass && project.classCode) project.classCode = normalizeClassCode(project.classCode);
+    return project;
   } catch {
     return DEMO_PROJECT;
   }

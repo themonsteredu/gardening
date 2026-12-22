@@ -1,12 +1,9 @@
+import { normalizeClassCode, classCodePattern } from "./class-code";
 import { z } from "zod";
 
 export const joinClassSchema = z.object({
-  classCode: z
-    .string()
-    .trim()
-    .min(6, "수업 코드는 6자리 이상입니다.")
-    .max(10, "수업 코드는 10자리 이하입니다.")
-    .regex(/^[A-Za-z0-9]+$/, "수업 코드는 영문과 숫자만 입력하세요."),
+  classCode: z.string().transform(normalizeClassCode)
+    .pipe(z.string().regex(classCodePattern, "선생님이 알려 준 숫자 4자리를 입력해 주세요.")),
   nickname: z
     .string()
     .trim()

@@ -83,6 +83,7 @@ export function TeamGardens({
   names,
   photo,
   layout,
+  teacherChoice,
   demo = false,
 }: {
   seats: Seat[];
@@ -91,6 +92,7 @@ export function TeamGardens({
   names?: readonly string[];
   photo?: string;
   layout?: SchoolLayout;
+  teacherChoice?: { team: number; select: (team: number) => void };
   demo?: boolean;
 }) {
   const [chosen, choose] = useState<number>();
@@ -109,7 +111,7 @@ export function TeamGardens({
     ? allGroups.filter((g) => members[g].some(Boolean))
     : allGroups;
   const first =
-    chosen ?? team ?? groups.find((g) => members[g].some(Boolean)) ?? 0;
+    teacherChoice?.team ?? chosen ?? team ?? groups.find((g) => members[g].some(Boolean)) ?? 0;
   const row = members[first];
   const plans = row.flatMap((v) =>
     v?.plan?.items.length ? [{ name: v.nickname, plan: v.plan }] : [],
@@ -164,7 +166,8 @@ export function TeamGardens({
             onChange={(e) => {
               const g = Number(e.target.value);
               if (g === second) compare(first);
-              choose(g);
+              if (teacherChoice) teacherChoice.select(g);
+              else choose(g);
               pick(active);
             }}
           >

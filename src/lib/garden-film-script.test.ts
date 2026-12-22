@@ -4,9 +4,8 @@ import {
   filmRate,
   filmShots,
   shotProgress,
-  teamFilmPlans,
 } from "./garden-film-script";
-import { type Plan, type Seat } from "./florist";
+import { type Plan } from "./florist";
 import { makeBoseongDraft } from "./scene-packs";
 import { boseongOrbit } from "./boseong-orbit";
 
@@ -24,37 +23,6 @@ function plan(place: number, kind = 0): Plan {
     items: [{ kind, x: 0.5, y: 0.5, size: 0.25 }],
   };
 }
-const seat = (zone: number, team: number, design?: Plan): Seat => ({
-  zone,
-  seat: team,
-  plan: design,
-  nickname: "예시 학생",
-});
-
-it("collects only the assigned team's saved beds and the owner's newest work", () => {
-  const seats = [
-    seat(4, 0, plan(4)),
-    seat(0, 1, plan(0)),
-    seat(2, 1, plan(2)),
-    seat(3, 0, plan(3)),
-    seat(3, 1, plan(3, 7)),
-    seat(5, 0, plan(0)),
-    seat(1, 0),
-  ];
-  const local = plan(3, 10);
-  expect(teamFilmPlans(seats, 0, local, 3)).toEqual([local, plan(4)]);
-  expect(teamFilmPlans(seats, 0, { ...local, items: [] }, 3)).toEqual([
-    plan(4),
-  ]);
-  expect(teamFilmPlans(seats, 0, local, 1)).toEqual([plan(3), plan(4)]);
-  expect(teamFilmPlans(seats, 1, local)).toEqual([
-    plan(0),
-    plan(2),
-    plan(3, 7),
-  ]);
-  expect(teamFilmPlans([], 3, local, 3)).toEqual([local]);
-  expect(teamFilmPlans([], 3, local)).toEqual([]);
-});
 it("shows each occupied area once and holds the camera through the reveal", () => {
   const settings = { school: "보성초등학교", team: 1, zones, rig };
   const shots = filmShots({

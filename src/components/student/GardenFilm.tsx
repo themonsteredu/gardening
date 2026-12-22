@@ -11,7 +11,13 @@ import s from "./GardenFilm.module.css";
 
 type Result = { url: string; filename: string };
 
-export function GardenFilm(props: GardenFilmProps) {
+type FilmControls = {
+  disabled?: boolean;
+  prepare?: (signal: AbortSignal) => Promise<GardenFilmProps["plans"]>;
+  label?: string;
+};
+
+export function GardenFilm({ disabled, prepare, label, ...props }: GardenFilmProps & FilmControls) {
   const modal = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const job = useRef<AbortController | null>(null);
@@ -42,22 +48,24 @@ export function GardenFilm(props: GardenFilmProps) {
     warn("");
   }
   async function make() {
-    if (!modal.current || !canvas.current || !beds.length || job.current)
+    if (disabled || !modal.current || !canvas.current || !beds.length || job.current)
       return;
     const controller = new AbortController();
     const { signal } = controller;
     job.current = controller;
-    const options = {
-      ...props,
-      plans: props.plans
-        .filter((p) => p.items.length && props.zones[p.place])
-        .map((p) => ({ ...p, items: p.items.map((item) => ({ ...item })) })),
-    };
-    name(options.school + " · " + group);
+    name(props.school + " · " + group);
     warn("");
-    show({ percent: 0, label: "정원 불러오는 중" });
+    show({ percent: 0, label: prepare ? "최종 제출 확인 중" : "정원 불러오는 중" });
     modal.current.showModal();
     try {
+      const plans = prepare ? await prepare(signal) : props.plans;
+      if (signal.aborted) return;
+      const options = {
+        ...props,
+        plans: plans
+          .filter((p) => p.items.length && props.zones[p.place])
+          .map((p) => ({ ...p, items: p.items.map((item) => ({ ...item })) })),
+      };
       const { renderGardenFilm } = await import("@/lib/garden-film");
       if (signal.aborted) return;
       const file = await renderGardenFilm(
@@ -94,13 +102,13 @@ export function GardenFilm(props: GardenFilmProps) {
                 " 구역　/　꾸미기 전후를 담은 " +
                 Math.round(duration) +
                 "초 영상"
-              : "꽃이나 나무를 심으면 영상을 만들 수 있어요."}
+              : prepare ? "제출된 배치를 기다리고 있어요." : "꽃이나 나무를 심으면 영상을 만들 수 있어요."}
           </small>
         </div>
         <button
           type="button"
           className={s.make}
-          disabled={!beds.length}
+          disabled={disabled || !beds.length}
           onClick={make}
         >
           <svg
@@ -115,9 +123,7 @@ export function GardenFilm(props: GardenFilmProps) {
             <rect x="2" y="5" width="14" height="14" rx="3" />
             <path d="M16 10l6-4v12l-6-4z" strokeLinejoin="round" />
           </svg>
-          {props.team === undefined
-            ? "정원 영상 만들기"
-            : "우리 모둠 영상 만들기"}
+          {label ?? (props.team === undefined ? "정원 영상 만들기" : "체험 영상 만들기")}
         </button>
       </div>
       <dialog

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { classCodePattern } from "@/lib/class-code";
 import { AppHeader } from "@/components/AppHeader";
 import { ClassMap, ZoneSetup } from "@/components/GardenZones";
 import { TeacherWalk } from "@/components/CampusWalk";
@@ -273,8 +274,8 @@ export function SchoolPlanner() {
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true;
-    const code = /^#review=([A-Z0-9]{6,10})$/i.exec(window.location.hash)?.[1];
-    if (code) {
+    const code = /^#review=(.+)$/i.exec(window.location.hash)?.[1]?.toUpperCase();
+    if (code && classCodePattern.test(code)) {
       const pending = new AbortController();
       controller.current = pending;
       void Promise.resolve().then(async () => {
@@ -800,7 +801,7 @@ export function SchoolPlanner() {
                 같은 학교로 다른 반 열기
               </button>
             </div>
-            <ClassMap project={shared.project} />
+            <ClassMap key={shared.project.id} project={shared.project} teacherKey={shared.teacherKey} />
           </section>
         )}
         {draft && !shared && (

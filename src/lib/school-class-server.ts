@@ -1,3 +1,5 @@
+import { classCodePattern, generateClassCode } from "./class-code";
+import { reviewTeams } from "./team-review";
 import {isGardenScene} from "./scene-packs";
 import {zonePhoto} from "./school-layout";
 import {design,fits,quota,type Seat} from "./florist";
@@ -61,9 +63,31 @@ async function readBody(request: Request, limit: number) {
   catch { throw new HttpError(400, "요청을 읽지 못했어요."); }
 }
 
-function classCode(raw: string) {
+// A whole class can share the same network. Count distinct short codes,
+// not students or room refreshes. This guard is local to each server instance.
+const shortLookups = new Map<string, { expires: number; codes: Set<string> }>();
+function classCode(raw: string, request?: Request) {
   const code = raw.toUpperCase();
-  if (!/^[A-Z0-9]{6,10}$/.test(code)) throw new HttpError(404, "수업을 찾을 수 없어요.");
+  if (!classCodePattern.test(code)) throw new HttpError(404, "수업을 찾을 수 없어요.");
+  if (code.length === 4 && request) {
+    const source = request.headers.get("x-vercel-forwarded-for") ?? request.headers.get("x-forwarded-for");
+    if (source) {
+      const key = hash(source.split(",")[0].trim());
+      const now = Date.now();
+      let window = shortLookups.get(key);
+      if (!window || window.expires <= now) {
+        if (shortLookups.size >= 4096) {
+          const oldest = shortLookups.keys().next().value;
+          if (oldest) shortLookups.delete(oldest);
+        }
+        window = { expires: now + 60_000, codes: new Set() };
+        shortLookups.set(key, window);
+      }
+      if (!window.codes.has(code) && window.codes.size >= 15)
+        throw new HttpError(429, "수업 코드를 여러 번 입력했어요. 잠시 후 다시 시도해 주세요.");
+      window.codes.add(code);
+    }
+  }
   return code;
 }
 
@@ -73,15 +97,27 @@ async function execute(command: Command, code: string, payload: Record<string, u
   const token = process.env.GARDENING_STORAGE_TOKEN;
   if (!host && !key && !token && localDevelopment()) return runLocalSchoolCommand(command, code, payload);
   if (!host || !key || !token) throw new Error("Shared class storage is not configured");
+  // The existing RPC and foreign keys use a 6–10 character identifier.
+  // Zero was never issued in the old alphabet. Only the storage adapter
+  // sees this namespace. Room membership, AI quotas and QR links use digits.
+  const storageCode = code.length === 4 ? "0G" + code : code;
+  const data = command === "create" && storageCode !== code
+    ? { ...payload, project: { ...(payload.project as SchoolProject), classCode: storageCode } }
+    : payload;
   const response = await fetch(new URL("/rest/v1/rpc/gardening_class_command", host), {
     method: "POST",
     cache: "no-store",
     headers: { apikey: key, "Content-Type": "application/json" },
-    body: JSON.stringify({ p_token: token, p_operation: command, p_code: code, p_payload: payload }),
+    body: JSON.stringify({ p_token: token, p_operation: command, p_code: storageCode, p_payload: data }),
     signal: AbortSignal.timeout(12_000),
   });
   if (!response.ok) throw new Error("Shared class storage failed");
-  return await response.json() as CommandResult;
+  const result = await response.json() as CommandResult;
+  if (result.project) {
+    if (result.project.classCode !== storageCode) throw new Error("Mismatched class");
+    result.project.classCode = code;
+  }
+  return result;
 }
 
 function verify(result: CommandResult) {
@@ -105,10 +141,14 @@ export async function createSchoolClass(request: Request) {
   const seed = (idempotencyKey || randomUUID()) + hash(JSON.stringify(tour ? [campus,className,"bongsun-v1"] : zones ? [campus,className,zones] : [campus,className]));
   const derive = (label: string) => createHmac("sha256", secret).update(label).update(seed).digest();
   const teacherKey = derive("teacher:").toString("hex");
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  for (let attempt = 0; attempt < 5; attempt++) {
+  // Deterministic retries keep double taps in the same class. The storage
+  // transaction reserves each number and reports 409 if a different class owns it.
+  const tried = new Set<string>();
+  for (let attempt = 0; attempt < 16; attempt++) {
     const entropy = derive("code:" + attempt + ":");
-    const code = Array.from(entropy.subarray(0, 9), byte => alphabet[byte % alphabet.length]).join("");
+    const code = generateClassCode(() => entropy.readUInt32BE() / 2 ** 32);
+    if (tried.has(code)) continue;
+    tried.add(code);
     const project: SchoolProject = {
       ...(tour ? { campusTour: "bongsun-v1" as const } : {}),
       ...(zones ? {zones} : {}),
@@ -126,21 +166,21 @@ export async function createSchoolClass(request: Request) {
   throw new Error("Could not allocate a class code");
 }
 
-export async function readSchoolClass(raw: string) {
-  const result = await execute("get", classCode(raw));
+export async function readSchoolClass(raw: string, request?: Request) {
+  const result = await execute("get", classCode(raw, request));
   verify(result);
   return reply({ project: result.project });
 }
 
-export async function listSchoolWorks(raw: string) {
-  const result = await execute("list", classCode(raw));
+export async function listSchoolWorks(raw: string, request?: Request) {
+  const result = await execute("list", classCode(raw, request));
   verify(result);
   return reply({ entries: result.entries?.filter(e=>!e.studentSessionId.startsWith("garden:")) });
 }
 
 export async function submitSchoolWork(raw: string, request: Request) {
   const { entry, editKey } = parseWorkSubmission(await readBody(request, 1_500_000));
-  const result = await execute("submit", classCode(raw), { entry, editHash: hash(editKey) });
+  const result = await execute("submit", classCode(raw, request), { entry, editHash: hash(editKey) });
   verify(result);
   return reply({ saved: true });
 }
@@ -160,14 +200,48 @@ function occupiedTeam(team: number) {
   return new HttpError(409, `${team + 1}모둠에서 이미 이 구역을 선택한 친구가 있어요. 다른 구역을 골라 주세요.`);
 }
 
+type RoomRow = Seat & { owner: string };
+async function roomRows(code: string) {
+  const list = await execute("list", code);
+  verify(list);
+  return (list.entries ?? []).filter(e => e.studentSessionId.startsWith("garden:")) as unknown as RoomRow[];
+}
+
+const filmInput = z.strictObject({
+  teacherKey: z.string().regex(/^[a-f0-9]{64}$/),
+  projectId: z.string().min(1).max(145),
+  team: z.number().int().min(0).max(quota - 1),
+  confirmed: z.literal(true),
+});
+
+export async function prepareTeamFilm(raw: string, request: Request) {
+  const code = classCode(raw, request);
+  const { teacherKey, projectId, team } = filmInput.parse(await readBody(request, 2048));
+  const room = await execute("get", code);
+  verify(room);
+  const project = room.project;
+  if (!project?.sharedClass || !project.zones || project.id !== projectId)
+    throw new HttpError(404, "수업을 다시 선택해 주세요.");
+
+  // Replaying an existing room's identical record is the storage RPC's
+  // owner check. ON CONFLICT never changes the class or any student work.
+  // Always use the stored project, never a project supplied by the caller.
+  const owner = await execute("create", code, { project, teacherHash: hash(teacherKey) });
+  if (owner.status !== 200 || owner.project?.id !== projectId)
+    throw new HttpError(403, "이 수업을 연 선생님 기기에서 영상을 만들어 주세요.");
+
+  const seats = (await roomRows(code)).map(({ seat, zone, nickname, plan }) => ({ seat, zone, nickname, plan }));
+  const review = reviewTeams(seats);
+  if (!review.ready || !review.groups[team].ready)
+    throw new HttpError(409, "모둠의 제출 현황이 바뀌었어요. 배치를 다시 확인해 주세요.");
+  return reply({ seats });
+}
+
 export async function gardenRoom(request:Request){
  const {code:raw,editKey,zone,team,nickname,plan}=seatInput.parse(await readBody(request,256000));
- const code=classCode(raw);
+ const code=classCode(raw, request);
  const owner=editKey?hash(code+":"+editKey):"";
- const list=await execute("list",code);
- verify(list);
- type Row=Seat & {owner:string};
- const rows=(list.entries??[]).filter(e=>e.studentSessionId.startsWith("garden:")) as unknown as Row[];
+ const rows=await roomRows(code);
  if(zone===undefined)return reply({seats:rows.map(r=>({zone:r.zone,seat:r.seat,nickname:r.nickname,plan:r.plan,mine:r.owner===owner}))});
  if(!owner||!nickname)throw new HttpError(400,"다시 입장해 주세요.");
  const room=await execute("get",code);verify(room);
