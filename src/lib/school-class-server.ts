@@ -2,10 +2,11 @@ import { classCodePattern, generateClassCode } from "./class-code";
 import { filmReview, reviewTeams } from "./team-review";
 import {isGardenScene} from "./scene-packs";
 import {zonePhoto} from "./school-layout";
-import {design,fits,quota,type Seat} from "./florist";
+import {design,fits,quota,type Plan,type Seat} from "./florist";
 import { isGroundPlan, onGround, tourZones } from "./campus-tour";
 import {z} from "zod";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { ZodError } from "zod";
 import type { LandscapeGalleryEntry, SchoolProject } from "@/domain/models";
 import { DEMO_MINI_GARDEN_KIT } from "@/data/demo-mini-garden";
@@ -204,11 +205,47 @@ function occupiedTeam(team: number, zone: number) {
   return new HttpError(409, `${team + 1}모둠 ${"ABCDEF"[zone]} 구역은 다른 친구가 맡았어요. 내 구역을 다시 확인하고 빈 구역을 골라 주세요.`);
 }
 
+// A long gravel path can contain thousands of dabs. Existing tablets send
+// plain JSON, so keep that contract and compress only after validating it.
+const gardenBodyLimit = 4_400_000;
 type RoomRow = Seat & { owner: string };
-async function roomRows(code: string) {
+type StoredRow = RoomRow & { planGzip?: string };
+
+function storedPlan(plan?: Plan) {
+  if (!plan) return {};
+  const json = JSON.stringify(plan);
+  if (json.length < 128_000) return { plan };
+  // The existing storage function limits the entire JSON payload to 2 MB.
+  const planGzip = gzipSync(json).toString("base64");
+  if (planGzip.length > 1_990_000)
+    throw new HttpError(413, "압축한 배치가 저장 한도를 넘었어요. 작업은 그대로 남아 있어요.");
+  return { planGzip };
+}
+
+async function roomRows(code: string, includePlans = true): Promise<RoomRow[]> {
   const list = await execute("list", code);
   verify(list);
-  return (list.entries ?? []).filter(e => e.studentSessionId.startsWith("garden:")) as unknown as RoomRow[];
+  const rows = (list.entries ?? []).filter(e => e.studentSessionId.startsWith("garden:")) as unknown as StoredRow[];
+  return rows.map(({ planGzip, ...row }) => {
+    if (includePlans && planGzip) {
+      const bytes = gunzipSync(Buffer.from(planGzip, "base64"), { maxOutputLength: gardenBodyLimit });
+      row.plan = JSON.parse(bytes.toString("utf8")) as Plan;
+    }
+    return row;
+  });
+}
+
+// Stream large classroom lists so several large designs can be viewed
+// together. Browser fetch transparently decodes gzip back to the original JSON.
+function seatReply(request: Request, seats: Seat[], saved = false) {
+  const body = saved ? { saved: true, seats } : { seats };
+  if (!seats.some(row => row.plan && row.plan.items.length > 1000))
+    return reply(body);
+  const json = Response.json(body, { headers: { "Cache-Control": "private, no-store", Vary: "Accept-Encoding" } });
+  if (!json.body || !/\bgzip\b(?!\s*;\s*q=0(?:\.0*)?(?:,|$))/i.test(request.headers.get("accept-encoding") ?? ""))
+    return json;
+  json.headers.set("Content-Encoding", "gzip");
+  return new Response(json.body.pipeThrough(new CompressionStream("gzip")), { headers: json.headers });
 }
 
 const filmInput = z.strictObject({
@@ -238,7 +275,7 @@ export async function prepareTeamFilm(raw: string, request: Request) {
   const film = filmReview(reviewTeams(seats).groups[team]);
   if (!film.seats.length)
     throw new HttpError(409, "이 모둠에서 한 구역 이상 제출하면 영상을 만들 수 있어요.");
-  return reply({ seats: film.seats });
+  return seatReply(request, film.seats);
 }
 
 function roomSeats(rows: RoomRow[], owner: string): Seat[] {
@@ -253,11 +290,11 @@ function roomSeats(rows: RoomRow[], owner: string): Seat[] {
 const pendingEdits = new Map<string, Promise<void>>();
 
 export async function gardenRoom(request: Request) {
-  const input = seatInput.parse(await readBody(request, 256000));
+  const input = seatInput.parse(await readBody(request, gardenBodyLimit));
   const code = classCode(input.code, request);
   const owner = input.editKey ? hash(code + ":" + input.editKey) : "";
   const selected = input.zones ?? (input.zone === undefined ? [] : [input.zone]);
-  if (!selected.length) return reply({ seats: roomSeats(await roomRows(code), owner) });
+  if (!selected.length) return seatReply(request, roomSeats(await roomRows(code), owner));
   if (!owner || !input.nickname) throw new HttpError(400, "다시 입장해 주세요.");
 
   const previous = pendingEdits.get(owner);
@@ -266,7 +303,7 @@ export async function gardenRoom(request: Request) {
   pendingEdits.set(owner, current);
   try {
     await previous;
-    return await saveGarden(code, owner, input.nickname.normalize("NFC"), selected, input);
+    return await saveGarden(request, code, owner, input.nickname.normalize("NFC"), selected, input);
   } finally {
     done();
     if (pendingEdits.get(owner) === current) pendingEdits.delete(owner);
@@ -274,10 +311,10 @@ export async function gardenRoom(request: Request) {
 }
 
 async function saveGarden(
-  code: string, owner: string, nickname: string, selected: number[],
+  request: Request, code: string, owner: string, nickname: string, selected: number[],
   { team, plan, zones }: z.infer<typeof seatInput>,
 ) {
-  const [rows, room] = await Promise.all([roomRows(code), execute("get", code)]);
+  const [rows, room] = await Promise.all([roomRows(code, false), execute("get", code)]);
   verify(room);
   const project = room.project;
   if (!project?.zones || project.status !== "open")
@@ -324,7 +361,7 @@ async function saveGarden(
       const id = "garden:" + zone + ":" + seat;
       const entry = {
         id, studentSessionId: id, schoolProjectId: project.id,
-        submittedAt: new Date().toISOString(), zone, seat, owner, nickname, plan,
+        submittedAt: new Date().toISOString(), zone, seat, owner, nickname, ...storedPlan(plan),
       };
       const result = await execute("submit", code, { entry, editHash });
       if (result.status === 403) {
@@ -338,6 +375,6 @@ async function saveGarden(
     }
     if (seat === quota) throw new HttpError(409, "모든 모둠에서 이 구역을 맡았어요. 다른 구역을 골라 주세요.");
   }
-  if (zones) return reply({ saved: true, seats: roomSeats(await roomRows(code), owner) });
+  if (zones) return seatReply(request, roomSeats(await roomRows(code), owner), true);
   return reply({ saved: true });
 }

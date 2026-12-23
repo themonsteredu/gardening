@@ -747,6 +747,7 @@ function GardenEditor({
   const [picks, setPicks] = useState<number[]>([]);
   const [adding, setAdding] = useState(false);
   const [submitted, markSubmitted] = useState(false);
+  const [submitError, showSubmitError] = useState("");
   const mine = owned.find(v => v.zone === d.place);
   const team = owned[0]?.seat ?? teamChoice;
   const taken = mine?.zone ?? owned[0]?.zone;
@@ -848,6 +849,7 @@ function GardenEditor({
     select(-1);
     eraser(false);
     markSubmitted(false);
+    showSubmitError("");
     setPicks([]);
     setAdding(false);
     changeView("orbit");
@@ -912,6 +914,7 @@ function GardenEditor({
     }
     if (shared && step === 1) {
       if (!mine || team === undefined || !d.items.length) return;
+      showSubmitError("");
       wait(true);
       note("");
       try {
@@ -922,9 +925,9 @@ function GardenEditor({
         room.setSeats(rows => rows.map(v => v.mine && v.zone === d.place ? { ...v, plan: d } : v));
         markSubmitted(true);
       } catch (e) {
-        note(e instanceof Error && /[가-힣]/.test(e.message)
+        showSubmitError(e instanceof Error && /[가-힣]/.test(e.message)
           ? e.message
-          : "연결을 확인하고 다시 시도해 주세요. 내 배치는 그대로예요.");
+          : "제출을 확인하지 못했어요. 연결을 확인하고 다시 눌러 주세요.");
         return;
       } finally {
         wait(false);
@@ -2227,6 +2230,15 @@ function GardenEditor({
                 {team + 1}모둠 정원과 다른 모둠 비교하기　↓
               </a>
             )}
+            {shared && editing && (
+              <div className={s.submitStatus} aria-live="polite">
+                {busy ? <p role="status">{letters[d.place]}구역 배치를 보내고 있어요…</p>
+                  : !d.items.length ? <p>재료를 하나 이상 놓으면 제출할 수 있어요.</p>
+                  : !mine ? <p role="alert">내 구역을 다시 확인해 주세요.</p>
+                  : submitError ? <p role="alert">{submitError} 배치는 그대로 남아 있어요.</p>
+                  : null}
+              </div>
+            )}
             <div className={s.actions}>
               {step > 0 && (
                 <button
@@ -2256,6 +2268,7 @@ function GardenEditor({
                     shared
                       ? busy
                         ? "제출 중…"
+                        : submitError ? "다시 제출하기"
                         : submitted || mine?.plan
                           ? "수정한 배치 다시 제출하기"
                           : "최종 배치 제출하기"

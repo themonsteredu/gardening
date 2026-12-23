@@ -1362,3 +1362,16 @@
 .shareBed button:disabled {
   opacity: 0.7;
 }
+
+.wrap .submitStatus p {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 650;
+  background: #edf6f0;
+}
+.wrap .submitStatus p[role="alert"] {
+  background: #fff0e4;
+  border: 1px solid #efc7ab;
+}
