@@ -580,6 +580,14 @@
   color: white;
   font-weight: 650;
 }
+.generate .generateBtn[data-retry="true"] {
+  background: white;
+  color: #175d4c;
+}
+.generate button + button {
+  width: 100%;
+  margin-top: 8px;
+}
 .compare {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -7,6 +7,7 @@ import { sceneUrl, tourZones } from "@/lib/campus-tour";
 import { applyGardenLighting } from "./garden-relight";
 import { bedToPhoto } from "./garden-orbit";
 import { BONGSUN_CAMPUS } from "@/lib/campus-model";
+import { defaults } from "@/lib/florist";
 it("protects the custom school crop and the shade tree if the model returns solid red", async () => {
   const make = (background: string) =>
     sharp({ create: { width: 200, height: 200, channels: 3, background } })
@@ -179,6 +180,71 @@ it("uses the chosen courtyard scene of a new Bongsun class without a front photo
   }
 });
 
+it("allows two previews per reserved zone and keeps one shared allowance in practice", async () => {
+  for (const key of [
+    "VERCEL",
+    "GARDENING_SUPABASE_URL",
+    "GARDENING_SUPABASE_PUBLISHABLE_KEY",
+    "GARDENING_STORAGE_TOKEN",
+  ]) vi.stubEnv(key, undefined);
+  vi.stubEnv("OPENAI_API_KEY", "test-fixture");
+  const request = (data: object) =>
+    new Request("http://localhost/api/florist", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  let code: string | undefined;
+  try {
+    const png = await sharp({
+      create: { width: 830, height: 300, channels: 3, background: "white" },
+    }).png().toBuffer();
+    const frontPhoto = "data:image/png;base64," + png.toString("base64");
+    const fake = vi.fn(async () =>
+      Response.json({ data: [{ b64_json: png.toString("base64") }] }),
+    );
+    vi.stubGlobal("fetch", fake);
+    const created = await classes.createSchoolClass(request({
+      campus: { ...BONGSUN_CAMPUS, frontPhoto }, zones: defaults, className: "정원",
+    }));
+    expect(created.status).toBe(201);
+    code = (await created.json()).project.classCode;
+    const owner = "b".repeat(64);
+    const reserved = await classes.gardenRoom(request({
+      code, team: 0, nickname: "새싹", zones: [0, 1, 2], editKey: owner,
+    }));
+    expect(reserved.status).toBe(200);
+    const session = crypto.randomUUID();
+    const render = (place: number, editKey?: string) => POST(request({
+      code, session, editKey,
+      plan: {
+        ...defaults[place], place, mood: 0,
+        items: [{ kind: 2, x: 0.5, y: 0.5, size: 0.4 }],
+      },
+    }));
+    expect((await render(3, owner)).status).toBe(403);
+    expect((await render(0, "c".repeat(64))).status).toBe(403);
+    expect(fake).not.toHaveBeenCalled();
+    // A transient image-service failure does not consume a preview.
+    fake.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+    expect((await render(0, owner)).status).toBe(503);
+    expect((await render(0, owner)).status).toBe(200);
+    expect((await render(0, owner)).status).toBe(200);
+    expect((await render(0, owner)).status).toBe(429);
+    expect((await render(1, owner)).status).toBe(200);
+    expect((await render(2, owner)).status).toBe(200);
+    expect((await render(0)).status).toBe(200);
+    expect((await render(1)).status).toBe(200);
+    expect((await render(2)).status).toBe(429);
+    expect(fake).toHaveBeenCalledTimes(7);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    if (code)
+      await rm("work/school-classes/" + code, { recursive: true, force: true });
+  }
+});
+
 it("anchors enlarged trees over the F paving and only edits silhouettes and ground contact", async () => {
   const project = {
     status: "open",
@@ -310,8 +376,8 @@ it("renders long gravel strokes with all dabs under plants and limits actual req
   vi.stubGlobal("fetch", fake);
   const items = [
     { x: 0.89, y: 0.81, kind: 0, size: 0.2 },
-    ...Array.from({ length: 260 }, (_, i) => ({
-      x: 0.26 + (0.63 * i) / 259,
+    ...Array.from({ length: 5_000 }, (_, i) => ({
+      x: 0.26 + (0.63 * i) / 4_999,
       y: 0.81,
       kind: 18,
       size: 0.1,
@@ -328,13 +394,14 @@ it("renders long gravel strokes with all dabs under plants and limits actual req
   try {
     const oversized = JSON.stringify({
       ...payload,
-      padding: "가".repeat(86_000),
+      padding: "가".repeat(1_500_000),
     });
-    expect(oversized.length).toBeLessThan(256_000);
+    expect(oversized.length).toBeLessThan(classes.gardenBodyLimit);
+    expect(Buffer.byteLength(oversized)).toBeGreaterThan(classes.gardenBodyLimit);
     expect((await POST(request(oversized))).status).toBe(413);
     expect(read).not.toHaveBeenCalled();
     const body = JSON.stringify(payload);
-    expect(body.length).toBeGreaterThan(12_000);
+    expect(body.length).toBeGreaterThan(256_000);
     const result = await POST(request(body));
     expect(result.status).toBe(200);
     expect(fake).toHaveBeenCalledOnce();
@@ -364,7 +431,7 @@ it("renders long gravel strokes with all dabs under plants and limits actual req
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
-});
+}, 15_000);
 
 it("rotates trees clockwise around their bases in both the edit mask and final composite", async () => {
   const project = {

@@ -207,7 +207,7 @@ function occupiedTeam(team: number, zone: number) {
 
 // A long gravel path can contain thousands of dabs. Existing tablets send
 // plain JSON, so keep that contract and compress only after validating it.
-const gardenBodyLimit = 4_400_000;
+export const gardenBodyLimit = 4_400_000;
 type RoomRow = Seat & { owner: string };
 type StoredRow = RoomRow & { planGzip?: string };
 
@@ -233,6 +233,11 @@ async function roomRows(code: string, includePlans = true): Promise<RoomRow[]> {
     }
     return row;
   });
+}
+
+export async function ownsGardenZone(code: string, editKey: string, zone: number) {
+  const owner = hash(code + ":" + editKey);
+  return (await roomRows(code, false)).some(row => row.owner === owner && row.zone === zone);
 }
 
 // Stream large classroom lists so several large designs can be viewed
