@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Plan, Seat } from "./florist";
-import { reviewTeams } from "./team-review";
+import { filmReview, reviewTeams } from "./team-review";
 
 function plan(place: number, kind = 0): Plan {
   return {
@@ -44,7 +44,7 @@ it("requires a nonempty submission for the member's assigned zone", () => {
   expect(result.groups[1]).toMatchObject({ ready: false, plans: [plan(0)] });
 });
 
-it("requires every zone held by the same student before making a film", () => {
+it("tracks completion separately from the selected team’s submitted film zones", () => {
   const a = member(0, 0, plan(0));
   const c = member(0, 2);
   const first = reviewTeams([a]);
@@ -52,9 +52,18 @@ it("requires every zone held by the same student before making a film", () => {
   const pending = reviewTeams([a, c]);
   expect(pending).toMatchObject({ ready: false, total: 2, submitted: 1 });
   expect(pending.revision).not.toBe(first.revision);
+  const cut = filmReview(pending.groups[0]);
+  expect(cut.seats).toEqual([a]);
+  expect(cut.revision).toBe(filmReview(first.groups[0]).revision);
+  const elsewhere = reviewTeams([a, c, member(2, 1, plan(1))]);
+  expect(filmReview(elsewhere.groups[0]).revision).toBe(cut.revision);
+  expect(filmReview(elsewhere.groups[2]).revision).not.toBe(cut.revision);
   const done = reviewTeams([{ ...c, plan: plan(2) }, a]);
   expect(done).toMatchObject({ ready: true, total: 2, submitted: 2 });
   expect(done.groups[0].plans).toEqual([plan(0), plan(2)]);
+  expect(filmReview(done.groups[0]).revision).not.toBe(cut.revision);
+  const revised = reviewTeams([member(0, 0, plan(0, 2)), c]);
+  expect(filmReview(revised.groups[0]).revision).not.toBe(cut.revision);
 });
 
 it("rejects duplicate reservations even when both have submitted", () => {
