@@ -1,0 +1,71 @@
+.panel {
+  margin: 0 0 14px;
+  color: #174a3a;
+}
+.tabs, .footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.tabs strong { margin-right: 4px; }
+.panel .tabs button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  font-size: 16px;
+  touch-action: manipulation;
+}
+.tabs span, .footer span { font-size: 14px; }
+.panel .tabs button.add {
+  font-size: 15px;
+  color: #096248;
+  background: #edf7ef;
+  border-color: #adceba;
+}
+.pick {
+  background: #f5f9f6;
+  padding: 14px;
+  border: 1px solid #d4e5d9;
+  border-radius: 14px;
+  margin-top: 10px;
+}
+.zones {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0,1fr));
+  gap: 7px;
+  margin: 10px 0;
+}
+.panel .zones button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 62px;
+  gap: 4px;
+  font-size: 16px;
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
+}
+.zones span { font-size: 14px; }
+.panel .zones button:disabled { color: #465d53; background: #e9efeb; opacity: .85; }
+.footer { justify-content: space-between; }
+.panel .tabs button[aria-pressed="true"],
+.panel .zones button[aria-pressed="true"], .panel .footer button {
+  color: white;
+  background: #075845;
+  border-color: #075845;
+  font-weight: 700;
+  box-shadow: none;
+}
+@media (max-width: 780px) {
+  .zones { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .pick { padding: 10px; }
+  .panel .tabs button { padding-inline: 9px; }
+}
+@media (max-width: 540px) {
+  .footer button { width: 100%; }
+  .zones span { font-size: 13px; }
+}
+@media print { .panel { display: none; } }

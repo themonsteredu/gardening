@@ -44,6 +44,19 @@ it("requires a nonempty submission for the member's assigned zone", () => {
   expect(result.groups[1]).toMatchObject({ ready: false, plans: [plan(0)] });
 });
 
+it("requires every zone held by the same student before making a film", () => {
+  const a = member(0, 0, plan(0));
+  const c = member(0, 2);
+  const first = reviewTeams([a]);
+  expect(first.ready).toBe(true);
+  const pending = reviewTeams([a, c]);
+  expect(pending).toMatchObject({ ready: false, total: 2, submitted: 1 });
+  expect(pending.revision).not.toBe(first.revision);
+  const done = reviewTeams([{ ...c, plan: plan(2) }, a]);
+  expect(done).toMatchObject({ ready: true, total: 2, submitted: 2 });
+  expect(done.groups[0].plans).toEqual([plan(0), plan(2)]);
+});
+
 it("rejects duplicate reservations even when both have submitted", () => {
   const seats = [member(1, 2, plan(2)), member(1, 2, plan(2, 1))];
   const result = reviewTeams(seats);

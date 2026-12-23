@@ -187,17 +187,21 @@ export async function submitSchoolWork(raw: string, request: Request) {
 
 // The storage RPC atomically creates a seat or updates it only with its owner's
 // digest. The colon namespace cannot be created by regular gallery submissions.
+const zoneIndex = z.number().int().min(0).max(5);
 const seatInput = z.object({
   code: z.string(),
   editKey: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-  zone: z.number().int().min(0).max(5).optional(),
+  zone: zoneIndex.optional(),
+  zones: z.array(zoneIndex).min(1).max(6).refine(ids => new Set(ids).size === ids.length).optional(),
   team: z.number().int().min(0).max(quota - 1).optional(),
   nickname: z.string().trim().min(1).max(40).optional(),
   plan: design.optional(),
-});
+}).refine(({ zone, zones, team, plan }) =>
+  zones ? team !== undefined && zone === undefined && !plan : !plan || zone !== undefined,
+);
 
-function occupiedTeam(team: number) {
-  return new HttpError(409, `${team + 1}모둠에서 이미 이 구역을 선택한 친구가 있어요. 다른 구역을 골라 주세요.`);
+function occupiedTeam(team: number, zone: number) {
+  return new HttpError(409, `${team + 1}모둠 ${"ABCDEF"[zone]} 구역은 다른 친구가 맡았어요. 내 구역을 다시 확인하고 빈 구역을 골라 주세요.`);
 }
 
 type RoomRow = Seat & { owner: string };
@@ -237,46 +241,103 @@ export async function prepareTeamFilm(raw: string, request: Request) {
   return reply({ seats });
 }
 
-export async function gardenRoom(request:Request){
- const {code:raw,editKey,zone,team,nickname,plan}=seatInput.parse(await readBody(request,256000));
- const code=classCode(raw, request);
- const owner=editKey?hash(code+":"+editKey):"";
- const rows=await roomRows(code);
- if(zone===undefined)return reply({seats:rows.map(r=>({zone:r.zone,seat:r.seat,nickname:r.nickname,plan:r.plan,mine:r.owner===owner}))});
- if(!owner||!nickname)throw new HttpError(400,"다시 입장해 주세요.");
- const room=await execute("get",code);verify(room);
- const project=room.project;
- const bounds=project?.zones?.[zone];
- if(!bounds||project?.status!=="open")throw new HttpError(400,"구역 수업을 먼저 열어 주세요.");
- const mine=rows.find(r=>r.owner===owner);
- if(mine&&mine.zone!==zone)throw new HttpError(409,"이미 선택한 구역에서 이어서 꾸며 주세요.");
- if (team !== undefined) {
-   if (mine && mine.seat !== team)
-     throw new HttpError(409, `처음 선택한 ${mine.seat + 1}모둠에서 이어서 꾸며 주세요.`);
-   if (!mine && rows.some(r => r.zone === zone && r.seat === team)) throw occupiedTeam(team);
- }
- if(!bounds.outline)throw new HttpError(400,"정원 구역을 확인해 주세요.");
- if(plan){
-  if(!mine||!plan.items.length||plan.place!==zone)throw new HttpError(400,"선택한 구역을 확인해 주세요.");
-  if(project.campusTour==="bongsun-v1"&&isGroundPlan(plan)){
-   if(!plan.items.every(t=>t.size<=0.6 && onGround(zone,t)))throw new HttpError(400,"사진 속 바닥에 재료를 놓아 주세요.");
-  } else if((["x","y","w","h"] as const).some(k=>plan[k]!==bounds[k])||!plan.items.every(t=>fits(bounds,t,isGardenScene(zonePhoto(project.campusModel,zone))))){
-   throw new HttpError(400,"정원 경계 안에 재료를 놓아 주세요.");
+function roomSeats(rows: RoomRow[], owner: string): Seat[] {
+  return rows.map(row => ({
+    zone: row.zone, seat: row.seat, nickname: row.nickname, plan: row.plan,
+    mine: row.owner === owner,
+  }));
+}
+
+// Sequence rapid double taps from the same device on this server. Storage
+// still arbitrates competing claims for each (team, zone) across instances.
+const pendingEdits = new Map<string, Promise<void>>();
+
+export async function gardenRoom(request: Request) {
+  const input = seatInput.parse(await readBody(request, 256000));
+  const code = classCode(input.code, request);
+  const owner = input.editKey ? hash(code + ":" + input.editKey) : "";
+  const selected = input.zones ?? (input.zone === undefined ? [] : [input.zone]);
+  if (!selected.length) return reply({ seats: roomSeats(await roomRows(code), owner) });
+  if (!owner || !input.nickname) throw new HttpError(400, "다시 입장해 주세요.");
+
+  const previous = pendingEdits.get(owner);
+  let done!: () => void;
+  const current = new Promise<void>(resolve => { done = resolve; });
+  pendingEdits.set(owner, current);
+  try {
+    await previous;
+    return await saveGarden(code, owner, input.nickname.normalize("NFC"), selected, input);
+  } finally {
+    done();
+    if (pendingEdits.get(owner) === current) pendingEdits.delete(owner);
   }
- }
- if(mine&&!plan)return reply({saved:true});
- for(let seat=0;seat<quota;seat++){
- if(team!==undefined&&seat!==team)continue;
- if(mine?seat!==mine.seat:rows.some(r=>r.zone===zone&&r.seat===seat))continue;
- const id="garden:"+zone+":"+seat;
- const entry={id,studentSessionId:id,schoolProjectId:project.id,submittedAt:new Date().toISOString(),zone,seat,owner,nickname,plan};
- const result=await execute("submit",code,{entry,editHash:hash("edit:"+owner)});
- if(result.status===403){
-   // Another student may have claimed this team's seat since the list read.
-   if(team!==undefined)throw occupiedTeam(team);
-   continue;
- }
- verify(result);return reply({saved:true});
- }
- throw new HttpError(409,"이 구역은 5명이 모두 찼어요. 다른 구역을 골라 주세요.");
+}
+
+async function saveGarden(
+  code: string, owner: string, nickname: string, selected: number[],
+  { team, plan, zones }: z.infer<typeof seatInput>,
+) {
+  const [rows, room] = await Promise.all([roomRows(code), execute("get", code)]);
+  verify(room);
+  const project = room.project;
+  if (!project?.zones || project.status !== "open")
+    throw new HttpError(400, "구역 수업을 먼저 열어 주세요.");
+
+  const mine = rows.filter(row => row.owner === owner);
+  const assignedTeam = team ?? mine[0]?.seat;
+  for (const row of mine) {
+    if (row.seat !== assignedTeam)
+      throw new HttpError(409, `처음 선택한 ${row.seat + 1}모둠에서 이어서 꾸며 주세요.`);
+    if (row.nickname.normalize("NFC") !== nickname)
+      throw new HttpError(409, "처음 사용한 닉네임으로 다시 입장해 주세요.");
+  }
+  // Check the full selection before making the first reservation. Retrying
+  // an existing claim must never replace a previously submitted design.
+  for (const zone of selected) {
+    if (!project.zones[zone]?.outline) throw new HttpError(400, "정원 구역을 확인해 주세요.");
+    if (assignedTeam !== undefined &&
+        rows.some(row => row.zone === zone && row.seat === assignedTeam && row.owner !== owner))
+      throw occupiedTeam(assignedTeam, zone);
+  }
+
+  if (plan) {
+    const zone = selected[0];
+    const bounds = project.zones[zone];
+    if (!mine.some(row => row.zone === zone) || !plan.items.length || plan.place !== zone)
+      throw new HttpError(400, "선택한 구역을 확인해 주세요.");
+    if (project.campusTour === "bongsun-v1" && isGroundPlan(plan)) {
+      if (!plan.items.every(t => t.size <= 0.6 && onGround(zone, t)))
+        throw new HttpError(400, "사진 속 바닥에 재료를 놓아 주세요.");
+    } else if ((["x","y","w","h"] as const).some(k => plan[k] !== bounds[k]) ||
+        !plan.items.every(t => fits(bounds, t, isGardenScene(zonePhoto(project.campusModel, zone))))) {
+      throw new HttpError(400, "정원 경계 안에 재료를 놓아 주세요.");
+    }
+  }
+
+  const editHash = hash("edit:" + owner);
+  for (const zone of selected) {
+    if (!plan && mine.some(row => row.zone === zone)) continue;
+    // Only legacy single-area requests may omit the team on first entry.
+    let seat = assignedTeam ?? 0;
+    for (; seat < quota; seat++) {
+      if (assignedTeam === undefined && rows.some(row => row.zone === zone && row.seat === seat)) continue;
+      const id = "garden:" + zone + ":" + seat;
+      const entry = {
+        id, studentSessionId: id, schoolProjectId: project.id,
+        submittedAt: new Date().toISOString(), zone, seat, owner, nickname, plan,
+      };
+      const result = await execute("submit", code, { entry, editHash });
+      if (result.status === 403) {
+        // An earlier zone may have succeeded. Leave it assigned to this
+        // owner, then let the client refresh before choosing more zones.
+        if (assignedTeam !== undefined) throw occupiedTeam(assignedTeam, zone);
+        continue;
+      }
+      verify(result);
+      break;
+    }
+    if (seat === quota) throw new HttpError(409, "모든 모둠에서 이 구역을 맡았어요. 다른 구역을 골라 주세요.");
+  }
+  if (zones) return reply({ saved: true, seats: roomSeats(await roomRows(code), owner) });
+  return reply({ saved: true });
 }

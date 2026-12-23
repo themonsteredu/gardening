@@ -182,7 +182,9 @@ export function TeamGardens({
         <span className={s.count} aria-live="polite">
           {demo
             ? `예시 모둠 ${groups.length}개 · 공간 ${locations.length}곳`
-            : `참여 ${row.filter(Boolean).length}명 · 제출 ${plans.length} / ${locations.length}곳`}
+            : row.some(Boolean)
+              ? `담당 구역 ${row.filter(Boolean).length}곳 중 ${plans.length}곳 제출`
+              : "아직 맡은 구역이 없어요"}
         </span>
         {custom ? (
           <button

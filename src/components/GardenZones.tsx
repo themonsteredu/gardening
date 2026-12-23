@@ -33,6 +33,7 @@ export function useRoom(code?: string, editKey?: string) {
   const [seats, set] = useState<Seat[]>([]);
   const [error, warn] = useState("");
   const [tick, refresh] = useState(0);
+  const [ready, loaded] = useState(false);
   useEffect(() => {
     if (!code) return;
     let active = true;
@@ -42,6 +43,7 @@ export function useRoom(code?: string, editKey?: string) {
         const data = await requestRoom({ code, editKey });
         if (active) {
           set(data.seats);
+          loaded(true);
           warn("");
         }
       } catch {
@@ -56,7 +58,7 @@ export function useRoom(code?: string, editKey?: string) {
       clearTimeout(timer);
     };
   }, [code, editKey, tick]);
-  return { seats, error, reload: () => refresh((t) => t + 1) };
+  return { seats, error, ready, setSeats: set, reload: () => refresh((t) => t + 1) };
 }
 export function ZoneSetup({
   photo,
@@ -258,7 +260,7 @@ export function ZoneSetup({
             ? points.length + "개 점을 찍었어요. 확정하면 저장됩니다."
             : count === zones.length
               ? "구역이 준비됐어요. 바꾸려면 구역을 선택하고 경계를 다시 그리세요."
-              : "표시된 구역을 확정해 주세요. 모둠마다 같은 여섯 구역을 한 명씩 나눠 맡아요."}
+              : "표시된 구역을 확정해 주세요. 한 학생이 같은 모둠의 여러 구역을 맡을 수 있어요."}
       </p>
     </div>
   );
