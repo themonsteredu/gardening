@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { isGravel, palette, sizeLimit, type GardenItem } from "@/lib/florist";
 import s from "./PlantSizeControls.module.css";
 
@@ -23,6 +23,26 @@ export function PlantSizeControls({
   rooted,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  // Some touch browsers omit the first click after dragging a plant.
+  // Handle the release directly and ignore its optional compatibility click.
+  function button(action: () => void) {
+    return {
+      onPointerDown(e: PointerEvent<HTMLButtonElement>) {
+        if (!e.isPrimary) return;
+        if (e.pointerType === "touch") e.currentTarget.dataset.touch = String(e.pointerId);
+        else delete e.currentTarget.dataset.touch;
+      },
+      onPointerUp(e: PointerEvent<HTMLButtonElement>) {
+        if (e.pointerType !== "touch" || e.currentTarget.dataset.touch !== String(e.pointerId)) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right &&
+            e.clientY >= r.top && e.clientY <= r.bottom) action();
+      },
+      onClick(e: MouseEvent<HTMLButtonElement>) {
+        if (e.detail === 0 || !e.currentTarget.dataset.touch) action();
+      },
+    };
+  }
   const [box, measure] = useState({ w: 0, h: 0, width: 0, height: 0 });
   useLayoutEffect(() => {
     const bar = ref.current!;
@@ -88,7 +108,7 @@ export function PlantSizeControls({
         type="button"
         aria-label="크기 줄이기"
         disabled={size <= 10}
-        onClick={() => onSize(Math.max(10, size - step) / 100)}
+        {...button(() => onSize(Math.max(10, size - step) / 100))}
       >
         −
       </button>
@@ -99,7 +119,7 @@ export function PlantSizeControls({
         type="button"
         aria-label="크기 키우기"
         disabled={size >= max}
-        onClick={() => onSize(Math.min(max, size + step) / 100)}
+        {...button(() => onSize(Math.min(max, size + step) / 100))}
       >
         +
       </button>
@@ -107,7 +127,7 @@ export function PlantSizeControls({
         type="button"
         className={s.deleteItem}
         aria-label={palette[item.kind][0] + " 삭제"}
-        onClick={onDelete}
+        {...button(onDelete)}
       >
         삭제
       </button>
