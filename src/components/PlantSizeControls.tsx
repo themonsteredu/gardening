@@ -8,6 +8,7 @@ type Props = {
   y: number;
   item: GardenItem;
   onSize: (size: number) => void;
+  onDelete: () => void;
   orbit?: boolean;
   rooted?: boolean;
 };
@@ -17,6 +18,7 @@ export function PlantSizeControls({
   y,
   item,
   onSize,
+  onDelete,
   orbit,
   rooted,
 }: Props) {
@@ -61,16 +63,23 @@ export function PlantSizeControls({
     top = clamp(Math.max(48, top), h - height);
   }
 
+  // The anchor may be outside the viewport after zooming. Keep edits
+  // available when a student chooses a hidden item from the list.
+  left = clamp(left, w - width);
+  top = clamp(top, h - height);
+  if (hitsZoom()) top = clamp(h - height - 62, h - height);
+
   const size = Math.round(item.size * 100);
   const max = sizeLimit(item.kind, rooted);
   const step = max > 60 ? 5 : 2;
   const visible =
-    w > 0 && x >= 0 && x <= 1 && y >= 0 && y <= 1 && !isGravel(item.kind);
+    w > 0 && Number.isFinite(x) && Number.isFinite(y) && !isGravel(item.kind);
   return (
     <div
       ref={ref}
       role="group"
       data-size-controls=""
+      onPointerDown={(event) => event.stopPropagation()}
       className={s.controls}
       aria-label={palette[item.kind][0] + " 크기 조절"}
       style={{ left, top, visibility: visible ? "visible" : "hidden" }}
@@ -93,6 +102,14 @@ export function PlantSizeControls({
         onClick={() => onSize(Math.min(max, size + step) / 100)}
       >
         +
+      </button>
+      <button
+        type="button"
+        className={s.deleteItem}
+        aria-label={palette[item.kind][0] + " 삭제"}
+        onClick={onDelete}
+      >
+        삭제
       </button>
     </div>
   );

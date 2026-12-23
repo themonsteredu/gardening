@@ -68,6 +68,7 @@ type Edit = {
   free: (value: boolean) => void;
   onEdit: (p: Plan, i: number) => void;
   onSize: (size: number) => void;
+  onDelete: () => void;
   onSelect: (index: number) => void;
   onError: (message: string) => void;
   onErased: () => void;
@@ -527,6 +528,7 @@ function PictureView({
             item={chosen}
             rooted={rooted}
             onSize={edit.onSize}
+            onDelete={edit.onDelete}
           />
         )}
         <div className={s.tag}>

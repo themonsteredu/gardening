@@ -477,12 +477,13 @@ function PhotoEditor({
             free={rotate}
             onZone={() => {}}
             onEdit={(p, j) => apply(p.items, j)}
+            onDelete={() => apply(plan.items.filter((_, j) => j !== active), -1)}
             onSize={(size) => {
               const items = plan.items.map((item, j) =>
                 j === active ? { ...item, size } : item,
               );
               if (!items[active] || !fits(zones[i], items[active])) {
-                tell("화단 가운데로 옮기면 더 크게 키울 수 있어요.");
+                tell("화단 안에 있는 재료를 선택해 주세요.");
                 return;
               }
               apply(items, active);

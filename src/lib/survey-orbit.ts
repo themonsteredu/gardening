@@ -1,4 +1,4 @@
-import { fits, type Point, type Zone, type GardenItem } from "./florist";
+import { clamp, fits, sizeLimit, type Point, type Zone, type GardenItem } from "./florist";
 
 const radians = Math.PI / 180;
 export const photoPitch = 33;
@@ -109,30 +109,42 @@ export function surveyDrop(
   shrink = true,
   rooted = false,
 ) {
-  let size = item.size;
-  while (shrink && size > 0.1 && !fits(zone, { ...item, size }, rooted))
-    size = Math.max(0.1, size - 0.03);
-  return fits(zone, { ...item, size }, rooted) ? { ...item, size } : undefined;
+  const size = shrink
+    ? Math.min(item.size, sizeLimit(item.kind, rooted) / 100)
+    : item.size;
+  if (!fits(zone, { ...item, size }, rooted)) return;
+  return { ...item, x: clamp(item.x), y: clamp(item.y), size };
 }
 
-// The polygon and the eroded polygon for a given brush size are convex.
-// Sliding to the last valid pixel prevents a drag beyond an edge losing work.
+// Project onto the nearest edge so a finger past the border can keep sliding
+// along it, even when the previous pointer event already reached the edge.
 export function surveyMove(
   zone: Zone,
   start: GardenItem,
   target: Point,
   rooted = false,
 ) {
-  if (fits(zone, { ...start, ...target }, rooted))
-    return { ...start, ...target };
-  let near = start,
-    far = target;
-  for (let i = 0; i < 15; i++) {
-    const mid = { ...start, x: (near.x + far.x) / 2, y: (near.y + far.y) / 2 };
-    if (fits(zone, mid, rooted)) near = mid;
-    else far = mid;
+  const moved = { ...start, x: target.x, y: target.y };
+  if (fits(zone, moved, rooted))
+    return { ...moved, x: clamp(moved.x), y: clamp(moved.y) };
+  const points = zone.outline;
+  if (!points?.length) return start;
+  let nearest = start;
+  let best = Infinity;
+  for (const [i, a] of points.entries()) {
+    const b = points[(i + 1) % points.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = clamp(
+      ((target.x - a.x) * dx + (target.y - a.y) * dy) / (dx * dx + dy * dy),
+    );
+    const x = clamp(a.x + t * dx), y = clamp(a.y + t * dy);
+    const distance = (target.x - x) ** 2 + (target.y - y) ** 2;
+    if (distance < best) {
+      best = distance;
+      nearest = { ...start, x, y };
+    }
   }
-  return near;
+  return nearest;
 }
 
 // Long school banners can put two rows of markers only a few pixels apart.

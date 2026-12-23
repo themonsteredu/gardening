@@ -81,7 +81,7 @@
 }
 .area {
   position: absolute;
-  overflow: hidden;
+  overflow: visible;
 }
 .area[data-zone="true"] {
   outline: 3px solid #96ffd4;

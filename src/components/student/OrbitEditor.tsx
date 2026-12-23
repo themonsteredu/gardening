@@ -78,6 +78,7 @@ type Props = {
   onZone: (place: number) => void;
   onEdit: (plan: Plan, active: number) => void;
   onSize: (size: number) => void;
+  onDelete: () => void;
   onSelect: (index: number) => void;
   onError: (message: string) => void;
   onErased: () => void;
@@ -133,6 +134,7 @@ export function OrbitPreview({
       onZone={ignore}
       onEdit={ignore}
       onSize={ignore}
+      onDelete={ignore}
       onSelect={ignore}
       onError={ignore}
       onErased={ignore}
@@ -158,6 +160,7 @@ export function OrbitEditor({
   free,
   onEdit,
   onSize,
+  onDelete,
   onSelect,
   onError,
   onZone,
@@ -820,6 +823,7 @@ export function OrbitEditor({
               y={root.y / h}
               item={plan.items[active]}
               onSize={onSize}
+              onDelete={onDelete}
             />
           )}
         {whole &&

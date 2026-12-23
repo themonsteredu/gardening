@@ -43,11 +43,18 @@ it("recovers zone-local coordinates on every side of a school at any pitch", () 
 });
 
 it("keeps drags, drops and gravel within the same outline enforced by the server", () => {
-  const edge = { ...tree, x: 0.234 };
-  const smaller = surveyDrop(zone, edge);
-  expect(smaller?.size).toBeLessThan(tree.size);
-  expect(fits(zone, smaller!)).toBe(true);
-  expect(surveyDrop(zone, { ...edge, kind: 18 }, false)).toBeUndefined();
+  for (const kind of [0, 2, 6, 7, 18]) {
+    const edge = { ...tree, kind, ...zone.outline![0], size: 0.6 };
+    expect(surveyDrop(zone, edge, false)).toEqual(edge);
+    expect(surveyDrop(zone, edge)).toEqual(edge);
+    expect(fits(zone, edge)).toBe(true);
+  }
+  const moved = surveyMove(zone, tree, { x: 0.4, y: -0.3 });
+  expect(moved.y).toBe(0);
+  const slid = surveyMove(zone, moved, { x: 0.7, y: -0.3 });
+  expect(slid.y).toBe(0);
+  expect(slid.x).toBeCloseTo(0.7);
+  expect(slid.size).toBe(tree.size);
   expect(surveyDrop(zone, { ...tree, y: -0.04 })).toBeUndefined();
   for (const x of [-10, 0.27, 0.8, 3])
     for (const y of [-4, 0.14, 0.79, 2]) {

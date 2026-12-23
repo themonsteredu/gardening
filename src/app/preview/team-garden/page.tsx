@@ -126,6 +126,7 @@ function Campus({
           select(-1);
         }}
         onEdit={edit}
+        onDelete={() => edit({ ...plan, items: plan.items.filter((_, j) => j !== active) }, -1)}
         onSize={(size) =>
           edit(
             {

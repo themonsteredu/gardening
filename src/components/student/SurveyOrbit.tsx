@@ -127,6 +127,7 @@ function SurveyScene(props: Props) {
     onEdit = noop,
     onSelect = noop,
     onSize = noop,
+    onDelete = noop,
     ref,
   } = editor ?? {};
   const stage = useRef<HTMLDivElement>(null);
@@ -633,6 +634,7 @@ function SurveyScene(props: Props) {
               y={root.y / h}
               item={plan.items[active]}
               onSize={onSize}
+              onDelete={onDelete}
             />
           )}
         {markers.length > 0 && (

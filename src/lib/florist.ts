@@ -99,19 +99,13 @@ export function fits(
   p: Point & { size: number; kind?: number },
   rooted = false,
 ) {
-  const tree = rooted && p.kind !== undefined && isTree(p.kind);
-  const extent = tree ? 0 : p.size / 2;
+  // The anchor must touch the soil. Foliage, stones and brush edges may
+  // overhang it, so growing or rotating an item never moves its anchor.
   if (p.size > sizeLimit(p.kind ?? -1, rooted) / 100) return false;
   const v = z.outline;
-  if (!v?.length) return false;
+  if (!v || v.length < 3) return false;
   const sign = Math.sign(cross(v[0], v[1], v[2]));
-  return v.every((a, i) => {
-    const b = v[(i + 1) % v.length];
-    return (
-      sign * cross(a, b, p) + 1e-10 >=
-      extent * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))
-    );
-  });
+  return v.every((a, i) => sign * cross(a, v[(i + 1) % v.length], p) >= -1e-10);
 }
 export function clipZone(z: Zone) {
   return z.outline

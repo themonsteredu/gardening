@@ -54,7 +54,7 @@ it("keeps the full crown of a tree planted along the rear of bed A", () => {
   for (const [kind, x, y] of row) {
     const tree = { kind, x, y, size: defaultSize(kind, true) };
     expect(tree.size).toBeGreaterThan(0.38);
-    expect(fits(zone, tree)).toBe(false);
+    expect(fits(zone, tree)).toBe(true);
     expect(surveyDrop(zone, tree, true, true)).toEqual(tree);
     const grown = { ...tree, size: sizeLimit(kind, true) / 100 };
     expect(grown.size).toBe(1.2);
@@ -69,11 +69,11 @@ it("allows an overhanging crown but stops the trunk at the soil boundary", () =>
   const outside = { x: pine.x, y: 0 };
   expect(surveyDrop(zone, { ...pine, ...outside }, true, true)).toBeUndefined();
   const moved = surveyMove(zone, pine, outside, true);
-  expect(moved).toMatchObject({ x: pine.x, size: 1.2, rotation: 71 });
+  expect(moved).toMatchObject({ size: 1.2, rotation: 71 });
   expect(moved.y).toBeLessThan(pine.y);
   expect(fits(zone, moved, true)).toBe(true);
   expect(fits(zone, { ...moved, y: moved.y - 0.001 }, true)).toBe(false);
-  expect(fits(zone, { ...pine, kind: 2, size: 0.55 }, true)).toBe(false);
+  expect(fits(zone, { ...moved, kind: 2, size: 0.6 }, true)).toBe(true);
 });
 
 it("preserves a resized pine's root and rotation through save and restore", () => {
@@ -172,10 +172,11 @@ it("rejects taps beyond each edge and constrains existing plants when dragged", 
       const pixel = projectOrbit(view, px, 1.1, pz);
       expect(orbit.pick(view, place, pixel)).toBeNull();
       const edge = orbit.pick(view, place, pixel, true)!;
-      const [mark] = orbit.map({
-        ...plan,
-        items: [{ ...plan.items[0], ...edge }],
-      });
+      const flower = surveyMove(zones[place], plan.items[0], edge, true);
+      const grown = { ...flower, size: 0.6 };
+      expect(fits(zones[place], grown, true)).toBe(true);
+      const saved = design.parse({ ...plan, items: [grown] });
+      const [mark] = orbit.map(saved);
       const corners = plots[place];
       const onEdge = corners.some(([x, z], i) => {
         const [u, v] = corners[(i + 1) % 4];
