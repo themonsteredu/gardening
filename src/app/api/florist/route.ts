@@ -10,7 +10,11 @@ import {
   onFullPhoto,
   photoLayer,
 } from "@/lib/garden-relight";
-import { readSchoolClass } from "@/lib/school-class-server";
+import {
+  gardenBodyLimit,
+  ownsGardenZone,
+  readSchoolClass,
+} from "@/lib/school-class-server";
 import {
   groundAnchor,
   groundAsset,
@@ -37,6 +41,7 @@ export const maxDuration = 120;
 const schema = z.object({
   code: z.string().regex(classCodePattern),
   session: z.string().uuid(),
+  editKey: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   plan: design,
 });
 const usage = new Map<string, number>();
@@ -83,9 +88,8 @@ function bedAlpha(
 }
 
 // Use the same byte budget as class submissions, including chunked requests.
-const maxPlanBytes = 256_000;
 async function parseRequest(req: Request) {
-  if (Number(req.headers.get("content-length")) > maxPlanBytes) return null;
+  if (Number(req.headers.get("content-length")) > gardenBodyLimit) return null;
   const reader = req.body?.getReader();
   if (!reader) return schema.safeParse(null);
   const chunks: Uint8Array[] = [];
@@ -95,7 +99,7 @@ async function parseRequest(req: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > maxPlanBytes) {
+      if (length > gardenBodyLimit) {
         await reader.cancel().catch(() => {});
         return null;
       }
@@ -112,13 +116,13 @@ async function parseRequest(req: Request) {
 export async function POST(req: Request) {
   const key = process.env.OPENAI_API_KEY;
   if (!key)
-    return error("AI 연결 전이에요. 직접 꾸민 설계로 계속할 수 있어요.", 503);
+    return error("AI 연결 설정이 필요해요. 선생님께 알려 주세요.", 503);
   const parsed = await parseRequest(req);
   if (!parsed) return error("설계가 너무 커요.", 413);
   if (!parsed.success || !parsed.data.plan.items.length)
     return error("정원에 재료를 놓아 주세요.");
-  const { code, session, plan: d } = parsed.data;
-  const id = code + ":" + session;
+  const { code, session, editKey, plan: d } = parsed.data;
+  const id = code + ":" + session + (editKey ? ":" + d.place : "");
   let reserved = false;
   try {
     const { project } = await (await readSchoolClass(code, req)).json();
@@ -139,8 +143,23 @@ export async function POST(req: Request) {
       return error("선생님이 정한 구역을 확인해 주세요.", 400);
     if (project?.status !== "open" || (!tour && !photo))
       return error("선생님이 등록한 수업 사진이 필요해요.", 403);
-    if ((usage.get(id) ?? 0) >= 2 || (usage.get(code) ?? 0) >= 60)
-      return error("오늘의 AI 시안을 모두 사용했어요.", 429);
+    // Keep the original two previews for practice. Only students who own a
+    // classroom bed can use separate allowances for each of their beds.
+    if (
+      editKey &&
+      (!project.sharedClass || !(await ownsGardenZone(code, editKey, d.place)))
+    )
+      return error("내가 맡은 구역을 확인해 주세요.", 403);
+    if ((usage.get(code) ?? 0) >= 60)
+      return error(
+        "우리 반의 AI 시안 횟수를 모두 썼어요. 선생님께 알려 주세요.",
+        429,
+      );
+    if ((usage.get(id) ?? 0) >= 2)
+      return error(
+        editKey ? "이 구역의 AI 시안 횟수를 모두 썼어요." : "AI 시안 횟수를 모두 썼어요.",
+        429,
+      );
     for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 0) + 1);
     reserved = true;
     // Only a verified class can select a bundled scene. No path comes from the client.
@@ -476,7 +495,7 @@ export async function POST(req: Request) {
     if (reserved)
       for (const k of [id, code]) usage.set(k, (usage.get(k) ?? 1) - 1);
     return error(
-      "시안을 만들지 못했어요. 다시 시도하거나 내 설계로 진행하세요.",
+      "AI 시안을 만들지 못했어요. 잠시 후 다시 시도해 주세요.",
       503,
     );
   }

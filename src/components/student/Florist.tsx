@@ -21,6 +21,9 @@ import {
 } from "@/components/PhotoSphere";
 import { PlantSizeControls } from "@/components/PlantSizeControls";
 import { GardenColors } from "./GardenColors";
+import {
+  loadGardenPreview, saveGardenPreview, sameGardenPlan, type GardenPreview,
+} from "@/lib/garden-preview";
 import { isClassCodeValid } from "@/lib/class-code";
 import { CampusWalk, PlantedItems } from "@/components/CampusWalk";
 import {
@@ -33,6 +36,7 @@ import {
   onGround,
 } from "@/lib/campus-tour";
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -81,6 +85,22 @@ const initial: Plan = {
   items: [],
 };
 const pct = (x: number) => x * 100 + "%";
+
+// A successful HTTP response alone doesn't guarantee a usable image.
+async function previewUrl(blob: Blob) {
+  if (!blob.size || !blob.type.startsWith("image/")) throw Error();
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return url;
+  } catch {
+    URL.revokeObjectURL(url);
+    throw Error();
+  }
+}
+
 function restore(key: string) {
   return readDraft(key) ?? initial;
 }
@@ -579,16 +599,24 @@ function GardenEditor({
     preview >= 0 && explore === preview ? Number(query.get("angle")) : 0;
   const [active, select] = useState(-1);
   const [kind, pick] = useState(tour ? 2 : 0);
-  const [busy, wait] = useState(false);
+  const [pending, wait] = useState<"reserve" | "load" | "generate" | "submit">();
+  const busy = !!pending;
   const [error, note] = useState("");
   const [result, show] = useState("");
+  useEffect(() => () => {
+    if (result) URL.revokeObjectURL(result);
+  }, [result]);
+  const [previews, setPreviews] = useState<Record<number, GardenPreview>>({});
+  const previewKey = key + ":preview:bed:" + d.place;
+  const lastPreview = previews[d.place];
   const [compare, toggle] = useState(false);
   const [missing, setMissing] = useState(false);
-  const [count, used] = useState(() =>
-    typeof window === "undefined"
+  const [practiceCount, used] = useState(() =>
+    shared || typeof window === "undefined"
       ? 0
       : Number(sessionStorage.getItem(key + ":count") || 0),
   );
+  const count = shared ? lastPreview?.count ?? 0 : practiceCount;
   const [aiCode, typeCode] = useState("");
   const [category, categoryTo] = useState(tour ? 0 : 1);
   const [width, setWidth] = useState(0.14);
@@ -707,10 +735,9 @@ function GardenEditor({
     set(value);
     note("");
     toggle(false);
-    if (result) {
-      URL.revokeObjectURL(result);
-      show("");
-    }
+    show("");
+    markSubmitted(false);
+    showSubmitError("");
     if (shared && step === 0 && !entering) return;
     if (shared) drafts.set(value.place, value);
     try {
@@ -848,8 +875,6 @@ function GardenEditor({
     browse(layout?.assignments[seat.zone]);
     select(-1);
     eraser(false);
-    markSubmitted(false);
-    showSubmitError("");
     setPicks([]);
     setAdding(false);
     changeView("orbit");
@@ -861,7 +886,7 @@ function GardenEditor({
     if (busy || !shared || team === undefined || !indices.length) return;
     const existing = owned.find(v => v.zone === indices[0]);
     if (existing && indices.length === 1) return openBed(existing);
-    wait(true);
+    wait("reserve");
     note("");
     try {
       const data = await requestRoom({
@@ -876,7 +901,7 @@ function GardenEditor({
       note(e instanceof Error && /[가-힣]/.test(e.message)
         ? e.message : "연결을 확인한 뒤 다시 선택해 주세요.");
     } finally {
-      wait(false);
+      wait(undefined);
       room.reload();
     }
   }
@@ -900,6 +925,37 @@ function GardenEditor({
     go(1);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  async function reviewPreview() {
+    if (result) return;
+    wait("load");
+    note("");
+    try {
+      const saved = lastPreview ?? await loadGardenPreview(previewKey);
+      if (!saved || saved.plan.place !== d.place) return;
+      if (!lastPreview) setPreviews(prev => ({ ...prev, [d.place]: saved }));
+      if (sameGardenPlan(saved.plan, d)) show(await previewUrl(saved.image));
+    } catch {
+      note("저장한 시안을 열지 못했어요. AI 시안을 다시 만들어 주세요.");
+    } finally {
+      wait(undefined);
+    }
+  }
+  async function restorePreview() {
+    if (busy || !lastPreview || !lastPreview.plan.items.every(item => allowed(d.place, item))) return;
+    if (!window.confirm("지금 배치를 마지막 AI 시안을 만들 때의 배치로 바꿀까요?")) return;
+    wait("load");
+    try {
+      const url = await previewUrl(lastPreview.image);
+      update(lastPreview.plan);
+      show(url);
+    } catch {
+      note("저장한 시안을 열지 못했어요. 지금 배치는 그대로예요.");
+    } finally {
+      wait(undefined);
+    }
+  }
+  const awaitingSubmit = shared && step === 2 && !submitted;
+  const canSubmit = !!(result && lastPreview && mine && team !== undefined && d.items.length);
   async function proceed(target?: number, overview = false) {
     if (busy) return;
     const nextPlace = step === 0 ? (target ?? selection) : d.place;
@@ -914,8 +970,12 @@ function GardenEditor({
     }
     if (shared && step === 1) {
       if (!mine || team === undefined || !d.items.length) return;
+      await reviewPreview();
+    }
+    if (awaitingSubmit) {
+      if (!canSubmit || !lastPreview || !sameGardenPlan(lastPreview.plan, d)) return;
       showSubmitError("");
-      wait(true);
+      wait("submit");
       note("");
       try {
         const response = await requestRoom({
@@ -924,15 +984,16 @@ function GardenEditor({
         if (!response?.saved) throw Error("제출을 확인하지 못했어요. 다시 시도해 주세요.");
         room.setSeats(rows => rows.map(v => v.mine && v.zone === d.place ? { ...v, plan: d } : v));
         markSubmitted(true);
+        window.scrollTo({ top: 0, behavior: "instant" });
       } catch (e) {
         showSubmitError(e instanceof Error && /[가-힣]/.test(e.message)
           ? e.message
           : "제출을 확인하지 못했어요. 연결을 확인하고 다시 눌러 주세요.");
-        return;
       } finally {
-        wait(false);
+        wait(undefined);
         room.reload();
       }
+      return;
     }
     if (step === 0) {
       if (nextPlace !== d.place) choose(nextPlace);
@@ -1071,8 +1132,10 @@ function GardenEditor({
     next();
   }
   async function renderAI() {
-    wait(true);
+    if (busy || count >= 2 || step !== 2 || (shared && (!mine || submitted))) return;
+    wait("generate");
     note("");
+    showSubmitError("");
     try {
       let code = project.classCode,
         requestSession = session;
@@ -1107,22 +1170,27 @@ function GardenEditor({
       const response = await fetch("/api/florist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, session: requestSession, plan: d }),
+        body: JSON.stringify({ code, session: requestSession, editKey: shared ? editKey : undefined, plan: d }),
       });
       if (!response.ok) {
-        note((await response.json()).error);
+        note((await response.json()).error || "시안을 만들지 못했어요. 다시 시도해 주세요.");
         return;
       }
       const blob = await response.blob();
-      if (result) URL.revokeObjectURL(result);
-      show(URL.createObjectURL(blob));
+      show(await previewUrl(blob));
       toggle(false);
-      used(count + 1);
-      sessionStorage.setItem(key + ":count", String(count + 1));
+      if (shared) {
+        const preview = { plan: d, image: blob, count: count + 1 };
+        setPreviews(prev => ({ ...prev, [d.place]: preview }));
+        void saveGardenPreview(previewKey, preview);
+      } else {
+        used(count + 1);
+        sessionStorage.setItem(key + ":count", String(count + 1));
+      }
     } catch {
-      note("연결을 확인해 주세요. 내 설계는 그대로예요.");
+      note("AI 시안을 불러오지 못했어요. 배치는 그대로예요. 다시 시도해 주세요.");
     } finally {
-      wait(false);
+      wait(undefined);
     }
   }
   const titles = [
@@ -1321,7 +1389,7 @@ function GardenEditor({
         {[
           "공간 선택",
           "정원 꾸미기",
-          practiceScenes ? "AI 색 분석" : "AI 색 분석·시안",
+          shared ? "AI 시안·제출" : practiceScenes ? "AI 색 분석" : "AI 색 분석·시안",
           "테라리움",
         ].map((v, i) => (
           <span key={v} data-on={step === i}>
@@ -1336,6 +1404,8 @@ function GardenEditor({
             ? "우리 학교 어디에 자연을 더할까요?"
             : tourEditor || surveyEditor
               ? letters[d.place] + "　" + zones[d.place].name + " 꾸미기"
+              : shared && step === 2
+                ? submitted ? "정원 배치를 제출했어요" : result ? "시안을 확인하고 제출해요" : "AI 정원 시안을 만들어요"
               : step === 2 && !result
                 ? "AI로 내 정원의 색을 찾아요"
                 : titles[step]}
@@ -1368,7 +1438,7 @@ function GardenEditor({
           zones={zones}
           members={teamMembers}
           owned={owned}
-          current={editing ? d.place : undefined}
+          current={step >= 1 ? d.place : undefined}
           busy={busy}
           error={error || room.error}
           adding={adding}
@@ -2106,10 +2176,10 @@ function GardenEditor({
                   </button>
                 </div>
                 <div className={s.aiHint}>
-                  <strong>{shared ? "배치를 제출하면 AI 색 분석으로 넘어가요." : "다음 단계 · AI 색 분석"}</strong>
+                  <strong>{shared ? "다음 단계 · AI 시안 만들기" : "다음 단계 · AI 색 분석"}</strong>
                   <p>
                     {shared
-                      ? "구역마다 배치를 제출해 주세요. 수정한 구역은 다시 제출해야 해요."
+                      ? "시안을 확인한 다음 선생님께 배치를 제출해요."
                       : "내가 놓은 재료에서 대표 색을 찾아요. 수업 코드로 AI 시안도 만들 수 있어요."}
                   </p>
                 </div>
@@ -2131,12 +2201,12 @@ function GardenEditor({
                     new Set(d.items.map((i) => palette[i.kind][0])),
                   ).join(" · ")}
                 </p>
-                {canAI || tour ? (
+                {shared && submitted ? null : canAI || tour ? (
                   <form
                     className={s.generate}
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!busy && count < 2) void renderAI();
+                      void renderAI();
                     }}
                   >
                     {!canAI && (
@@ -2151,33 +2221,41 @@ function GardenEditor({
                         }}
                       />
                     )}
-                    <p>
+                    {(!shared || !result) && <p>
                       {!canAI
                         ? "개인 연습에서도 코드가 있으면 지금 배치로 시안을 만들 수 있어요. 수업의 AI 횟수가 차감돼요."
-                        : "내가 놓은 재료의 위치와 모양을 유지하고 AI가 빛과 그림자를 맞춰요."}
-                    </p>
-                    <button
+                        : shared
+                          ? lastPreview ? "배치가 바뀌었어요. 새 시안을 만들거나 마지막 시안의 배치로 돌아가세요." : "시안이 완성되면 제출 버튼이 켜져요."
+                          : "내가 놓은 재료의 위치와 모양을 유지하고 AI가 빛과 그림자를 맞춰요."}
+                    </p>}
+                    {!(shared && result && count >= 2) && <button
                       className={s.generateBtn}
+                      data-retry={shared && !!result}
                       type="submit"
-                      disabled={busy || count >= 2}
+                      disabled={busy || count >= 2 || (shared && !mine)}
                     >
-                      {busy
+                      {pending === "generate"
                         ? "AI가 정원을 그리고 있어요…"
                         : count >= 2
                           ? "생성 횟수를 모두 썼어요"
-                          : "AI 시안 만들기 · " + (2 - count) + "회 남음"}
-                    </button>
-                    <p className={s.micro}>
+                          : (shared && result ? "시안 다시 만들기 · " : "AI 시안 만들기 · ") + (2 - count) + "회 남음"}
+                    </button>}
+                    {shared && !result && lastPreview && (
+                      <button type="button" disabled={busy} onClick={() => void restorePreview()}>
+                        마지막 시안의 배치로 돌아가기
+                      </button>
+                    )}
+                    {(!shared || !result) && <p className={s.micro}>
                       {tour
                         ? "공간과 재료 배치가 이미지 생성 서비스로 전송돼요."
                         : "선택한 구역과 주변 사진, 배치가 이미지 생성 서비스로 전송돼요. 사람이 없는 사진을 사용하세요."}
-                    </p>
+                    </p>}
                   </form>
                 ) : (
                   <p>
                     {practiceScenes
                       ? "개인 연습에서는 색을 분석하고 유리병을 설계해요. AI 정원 시안은 선생님이 연 수업에서 만들 수 있어요."
-                      : "사진을 등록한 수업에서 이미지 생성도 할 수 있어요."}
+                      : "시안을 만들려면 학교 사진이 필요해요. 선생님께 알려 주세요."}
                   </p>
                 )}
                 {result && (
@@ -2202,11 +2280,11 @@ function GardenEditor({
                     </button>
                   </div>
                 )}
-                <p className={s.prompt}>
+                {!shared && <p className={s.prompt}>
                   {result
                     ? "내 배치와 비교해 볼까요? 나무 위치와 길의 너비를 살펴보세요."
                     : "대표 색을 3색에서 5색으로 바꿔 보세요. 어떤 색을 유리병에 담고 싶나요?"}
-                </p>
+                </p>}
               </>
             )}
             {step === 3 && (
@@ -2225,17 +2303,13 @@ function GardenEditor({
               </>
             )}
             {!interactive && error && <p role="alert">{error}</p>}
-            {shared && step >= 2 && team !== undefined && (
-              <a className={s.compareTeams} href="#team-gardens">
-                {team + 1}모둠 정원과 다른 모둠 비교하기　↓
-              </a>
-            )}
-            {shared && editing && (
+            {shared && (editing || awaitingSubmit) && (
               <div className={s.submitStatus} aria-live="polite">
-                {busy ? <p role="status">{letters[d.place]}구역 배치를 보내고 있어요…</p>
-                  : !d.items.length ? <p>재료를 하나 이상 놓으면 제출할 수 있어요.</p>
+                {pending === "submit" ? <p role="status">{letters[d.place]}구역 배치를 보내고 있어요…</p>
+                  : !d.items.length ? <p>재료를 하나 이상 놓으면 시안을 만들 수 있어요.</p>
                   : !mine ? <p role="alert">내 구역을 다시 확인해 주세요.</p>
                   : submitError ? <p role="alert">{submitError} 배치는 그대로 남아 있어요.</p>
+                  : awaitingSubmit && canSubmit && !busy ? <p>AI 시안이 완성됐어요. {letters[d.place]}구역 배치를 제출해 주세요.</p>
                   : null}
               </div>
             )}
@@ -2245,6 +2319,8 @@ function GardenEditor({
                   disabled={busy}
                   onClick={() => {
                     toggle(false);
+                    note("");
+                    showSubmitError("");
                     go(step - 1);
                     window.scrollTo({ top: 0, behavior: "instant" });
                   }}
@@ -2258,6 +2334,7 @@ function GardenEditor({
                   busy ||
                   (missing && !tourEditor) ||
                   (editing && (!d.items.length || (shared && !mine))) ||
+                  (awaitingSubmit && !canSubmit) ||
                   (step === 0 && unavailable(selection))
                 }
                 onClick={() => void proceed()}
@@ -2266,19 +2343,26 @@ function GardenEditor({
                   [
                     "이 구역 꾸미기",
                     shared
-                      ? busy
+                      ? pending === "load" ? "시안 확인 중…" : "AI 시안 단계로"
+                      : canAI ? "AI 분석·시안으로" : "AI로 색 분석하기",
+                    awaitingSubmit
+                      ? pending === "submit"
                         ? "제출 중…"
                         : submitError ? "다시 제출하기"
-                        : submitted || mine?.plan
+                        : mine?.plan
                           ? "수정한 배치 다시 제출하기"
                           : "최종 배치 제출하기"
-                      : canAI ? "AI 분석·시안으로" : "AI로 색 분석하기",
-                    "유리병에 담기",
+                      : "유리병에 담기",
                     "색모래 쌓기",
                   ][step]
                 }
               </button>
             </div>
+            {shared && step >= 2 && team !== undefined && (
+              <a className={s.compareTeams} href="#team-gardens">
+                {team + 1}모둠 정원과 다른 모둠 비교하기　↓
+              </a>
+            )}
             {tourEditor && (shared || !inOrbit) && otherBeds.length > 0 && (
               <div className={s.overview}>
                 <GardenOrbit
