@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { SchoolProject } from "@/domain/models";
 import type { Seat } from "@/lib/florist";
-import { reviewTeams } from "@/lib/team-review";
+import { filmReview, reviewTeams } from "@/lib/team-review";
 import { classFilmScene } from "@/lib/class-film-scene";
 import { GardenFilm } from "../student/GardenFilm";
 import s from "./TeacherFilms.module.css";
@@ -24,12 +24,16 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
   const [verified, confirm] = useState<string>();
   const group = review.groups[team];
   const participating = review.groups.filter(g => g.members.length > 0);
-  const canCheck = !!teacherKey && !error && review.ready;
-  const confirmed = canCheck && verified === review.revision;
-  const changed = verified !== undefined && verified !== review.revision;
+  const film = useMemo(() => filmReview(group), [group]);
+  const canCheck = !!teacherKey && !error && film.seats.length > 0;
+  const confirmed = canCheck && verified === film.revision;
+  const changed = verified !== undefined && verified !== film.revision;
+  const included = group.plans.map(plan => "ABCDEF"[plan.place]).join("·");
+  const pending = group.members.filter(m => !film.seats.includes(m))
+    .map(m => "ABCDEF"[m.zone]).join("·");
 
   async function prepare(signal: AbortSignal) {
-    if (!confirmed || !group.ready) throw Error("먼저 모든 모둠의 배치를 확인해 주세요.");
+    if (!confirmed) throw Error("이 모둠에서 영상에 담을 구역을 확인해 주세요.");
     const response = await fetch("/api/school-classes/" + encodeURIComponent(project.classCode) + "/film", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -44,13 +48,13 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
       reload();
       throw Error(data.error || "제출 현황을 새로고침해 주세요.");
     }
-    const fresh = reviewTeams(data.seats);
-    if (!fresh.ready || fresh.revision !== review.revision || !fresh.groups[team].ready) {
+    const fresh = reviewTeams(data.seats).groups[team];
+    if (!fresh.plans.length || filmReview(fresh).revision !== film.revision) {
       confirm(undefined);
       reload();
       throw Error("제출된 배치가 바뀌었어요. 새 배치를 확인하고 영상을 만들어 주세요.");
     }
-    return fresh.groups[team].plans;
+    return fresh.plans;
   }
 
   return (
@@ -73,7 +77,10 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
             type="button"
             aria-pressed={index === team}
             disabled={!members.length}
-            onClick={() => select(index)}
+            onClick={() => {
+              if (team !== index) confirm(undefined);
+              select(index);
+            }}
             className={s.team}
           >
             <span className={s.title}>
@@ -101,24 +108,30 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
       {error && <p role="alert" className={s.note}>{error}</p>}
       {scene && teacherKey ? (
         <>
-          <label className={s.check}>
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={!canCheck}
-              onChange={e => confirm(e.target.checked ? review.revision : undefined)}
-            />
-            참여한 모든 모둠의 담당 구역과 최종 배치를 확인했어요
-          </label>
-          {changed && <p role="status" className={s.note}>담당 구역이나 배치가 바뀌었어요. 다시 확인해 주세요.</p>}
-          {!review.ready && <p className={s.hint}>학생들이 맡은 구역을 모두 제출하면 확인할 수 있어요. 담당자가 없는 구역은 제외돼요.</p>}
+          {film.seats.length > 0 ? (
+            <>
+              <label className={s.check}>
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={!canCheck}
+                  onChange={e => confirm(e.target.checked ? film.revision : undefined)}
+                />
+                {team + 1}모둠에서 제출한 {included} 구역을 확인했어요
+              </label>
+              {pending && <p className={s.hint}>미제출한 {pending} 구역은 빼고 지금 영상을 만들 수 있어요.</p>}
+              {changed && <p role="status" className={s.note}>이 모둠의 제출 내용이 바뀌었어요. 다시 확인해 주세요.</p>}
+            </>
+          ) : (
+            <p className={s.hint}>{team + 1}모둠에서 한 구역 이상 제출하면 영상을 만들 수 있어요.</p>
+          )}
           {group.members.length > 0 && (
             <GardenFilm
               {...scene}
               team={team}
               label={(team + 1) + "모둠 영상 만들기"}
               plans={group.plans}
-              disabled={!confirmed || !group.ready}
+              disabled={!confirmed}
               prepare={prepare}
             />
           )}

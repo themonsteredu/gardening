@@ -1,5 +1,5 @@
 import { classCodePattern, generateClassCode } from "./class-code";
-import { reviewTeams } from "./team-review";
+import { filmReview, reviewTeams } from "./team-review";
 import {isGardenScene} from "./scene-packs";
 import {zonePhoto} from "./school-layout";
 import {design,fits,quota,type Seat} from "./florist";
@@ -235,10 +235,10 @@ export async function prepareTeamFilm(raw: string, request: Request) {
     throw new HttpError(403, "이 수업을 연 선생님 기기에서 영상을 만들어 주세요.");
 
   const seats = (await roomRows(code)).map(({ seat, zone, nickname, plan }) => ({ seat, zone, nickname, plan }));
-  const review = reviewTeams(seats);
-  if (!review.ready || !review.groups[team].ready)
-    throw new HttpError(409, "모둠의 제출 현황이 바뀌었어요. 배치를 다시 확인해 주세요.");
-  return reply({ seats });
+  const film = filmReview(reviewTeams(seats).groups[team]);
+  if (!film.seats.length)
+    throw new HttpError(409, "이 모둠에서 한 구역 이상 제출하면 영상을 만들 수 있어요.");
+  return reply({ seats: film.seats });
 }
 
 function roomSeats(rows: RoomRow[], owner: string): Seat[] {

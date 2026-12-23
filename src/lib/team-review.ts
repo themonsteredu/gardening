@@ -41,3 +41,15 @@ export function reviewTeams(seats: Seat[]) {
   const revision = "[" + seats.map(memberRevision).sort().join(",") + "]";
   return { groups, ready, total, submitted, revision };
 }
+
+// Use the same valid, unambiguous plans as the film renderer. Unsubmitted
+// reservations and activity in other teams do not change the teacher's cut.
+export function filmReview(group: ReturnType<typeof reviewTeams>["groups"][number]) {
+  const seats = group.members.filter(member =>
+    group.plans.some(plan => plan.place === member.zone),
+  );
+  return {
+    seats,
+    revision: JSON.stringify([group.team, ...seats.map(memberRevision)]),
+  };
+}

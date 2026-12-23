@@ -107,7 +107,7 @@ it("requires the issuing teacher, correct project and explicit confirmation", as
   expect((await film()).status).toBe(200);
 });
 
-it("waits for all occupied seats across teams and rejects an empty target team", async () => {
+it("accepts one submitted zone regardless of unfinished zones in this team or other teams", async () => {
   expect((await film()).status).toBe(409);
   await save(first);
   expect((await film()).status).toBe(409);
@@ -115,9 +115,12 @@ it("waits for all occupied seats across teams and rejects an empty target team",
   expect((await film()).status).toBe(200);
   expect((await film({ team: 4 })).status).toBe(409);
   await save(other);
-  expect((await film()).status).toBe(409);
+  await save({ ...first, zone: 0 });
+  expect((await film({ team: 4 })).status).toBe(409);
+  const submitted = { seat: 0, zone: 1, nickname: first.nickname, plan };
+  expect(await (await film()).json()).toEqual({ seats: [submitted] });
   await save(other, plan);
-  expect((await film()).status).toBe(200);
+  expect(await (await film()).json()).toEqual({ seats: [submitted] });
   expect((await film({ team: 4 })).status).toBe(200);
 });
 
