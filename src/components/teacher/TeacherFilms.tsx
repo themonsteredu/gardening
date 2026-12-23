@@ -60,7 +60,7 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
           <h2>모둠별 배치 확인</h2>
           <p aria-live="polite">
             {review.total
-              ? participating.length + "개 모둠 참여 · " + review.total + "명 중 " + review.submitted + "명 제출"
+              ? participating.length + "개 모둠 참여 · " + review.total + "개 구역 중 " + review.submitted + "개 제출"
               : "학생이 구역을 선택하면 여기에 표시돼요."}
           </p>
         </div>
@@ -78,7 +78,7 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
           >
             <span className={s.title}>
               <strong>{index + 1}모둠</strong>
-              <span>{members.length ? plans.length + " / " + members.length : "미참여"}</span>
+              <span>{members.length ? plans.length + " / " + members.length + "곳" : "미참여"}</span>
             </span>
             {members.map(({ zone, nickname }) => {
               const done = plans.some(p => p.place === zone);
@@ -92,7 +92,7 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
             })}
             {members.length > 0 && (
               <span className={s.state} data-ready={ready}>
-                {ready ? "✓ 배치 완료" : (members.length - plans.length) + "명 미제출"}
+                {ready ? "✓ 배치 완료" : (members.length - plans.length) + "개 구역 미제출"}
               </span>
             )}
           </button>
@@ -108,10 +108,10 @@ export function TeacherFilms({ project, teacherKey, seats, error, reload, team, 
               disabled={!canCheck}
               onChange={e => confirm(e.target.checked ? review.revision : undefined)}
             />
-            참여한 모든 모둠의 인원과 최종 배치를 확인했어요
+            참여한 모든 모둠의 담당 구역과 최종 배치를 확인했어요
           </label>
-          {changed && <p role="status" className={s.note}>학생이나 배치가 바뀌었어요. 다시 확인해 주세요.</p>}
-          {!review.ready && <p className={s.hint}>구역을 맡은 학생이 모두 제출하면 확인할 수 있어요. 빈자리는 제외돼요.</p>}
+          {changed && <p role="status" className={s.note}>담당 구역이나 배치가 바뀌었어요. 다시 확인해 주세요.</p>}
+          {!review.ready && <p className={s.hint}>학생들이 맡은 구역을 모두 제출하면 확인할 수 있어요. 담당자가 없는 구역은 제외돼요.</p>}
           {group.members.length > 0 && (
             <GardenFilm
               {...scene}

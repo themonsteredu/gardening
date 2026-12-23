@@ -10,6 +10,7 @@ import type { SchoolProject, StudentLandscapeDesign, StudentSession } from "@/do
 import { isClassCodeValid, normalizeClassCode } from "@/lib/class-code";
 import { ClassCodeInput } from "./ClassCodeInput";
 import { getStudentWorkEditKey } from "@/lib/student-work-key";
+import { findStudentSession } from "@/lib/student-rejoin";
 import { getSchoolSceneVersion } from "@/lib/sample-school";
 import {
   getSharedProjectSnapshotStorageKey,
@@ -75,10 +76,11 @@ export function JoinExperience({ bongsunPreset, initialCode = "" }: { bongsunPre
       } else {
         activeProject = previewProject ?? await loadSharedProject(normalizedCode);
       }
-      const sessionId = crypto.randomUUID();
+      const previous = findStudentSession(window.localStorage, activeProject, parsed.data.nickname);
+      const sessionId = previous?.id ?? crypto.randomUUID();
       if (activeProject.sharedClass) getStudentWorkEditKey(sessionId);
       const now = new Date().toISOString();
-      const session: StudentSession = {
+      const session: StudentSession = previous ? { ...previous, updatedAt: now } : {
         id: sessionId,
         classroomId: activeProject.id,
         nickname: parsed.data.nickname.trim(),
@@ -96,6 +98,10 @@ export function JoinExperience({ bongsunPreset, initialCode = "" }: { bongsunPre
       const studentStorageKey = getStudentSessionStorageKey(sessionId);
       window.sessionStorage.setItem(studentStorageKey, studentContext);
       window.localStorage.setItem(studentStorageKey, studentContext);
+      if (previous) {
+        router.push(`/student/${sessionId}`);
+        return;
+      }
       const emptyDesign: StudentLandscapeDesign = {
         id: `landscape-design-${sessionId}`,
         studentSessionId: sessionId,
@@ -188,7 +194,11 @@ export function JoinExperience({ bongsunPreset, initialCode = "" }: { bongsunPre
                   setError(null);
                 }}
               />
-              <small id="student-nickname-help">회원가입 없이 이 수업에서만 사용합니다.</small>
+              <small id="student-nickname-help">
+                {isBongsunPractice || classCode === DEMO_CLASS_CODE
+                  ? "회원가입 없이 이 수업에서만 사용합니다."
+                  : "이 기기에서 같은 코드와 닉네임을 쓰면 내 구역을 이어서 꾸밀 수 있어요."}
+              </small>
             </div>
 
             {error ? <p className="form-error" role="alert">{error}</p> : null}

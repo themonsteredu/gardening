@@ -1069,8 +1069,8 @@ export function SchoolPlanner() {
                 <form className={s.launch} onSubmit={open}>
                   <h2>모둠 수업 열기</h2>
                   <p>
-                    최대 5모둠이 같은 학교를 꾸며요. 각 모둠에서 한 명씩 A~F
-                    구역을 맡고 다른 모둠과 비교해요.
+                    최대 5모둠이 같은 학교를 꾸며요. 모둠별로 A~F 구역을 나눠 맡고
+                    다른 모둠과 비교해요. 한 학생이 여러 구역을 맡을 수 있어요.
                   </p>
                   {ready && !drawing ? (
                     <label className={s.check}>

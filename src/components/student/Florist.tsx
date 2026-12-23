@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { boseongOrbit } from "@/lib/boseong-orbit";
 import { gardenSceneIndex, isGardenScene } from "@/lib/scene-packs";
 import { GardenFilm } from "./GardenFilm";
+import { StudentZones } from "./StudentZones";
 import { ClassCodeInput } from "./ClassCodeInput";
 import { surveyMove } from "@/lib/survey-orbit";
 import { SurveyOrbit } from "./SurveyOrbit";
@@ -81,10 +82,13 @@ const initial: Plan = {
 };
 const pct = (x: number) => x * 100 + "%";
 function restore(key: string) {
+  return readDraft(key) ?? initial;
+}
+function readDraft(key: string) {
   try {
     return design.parse(JSON.parse(localStorage.getItem(key) ?? "null"));
   } catch {
-    return initial;
+    return undefined;
   }
 }
 function useGardenViews(
@@ -104,7 +108,7 @@ function useGardenViews(
     if (!tourEditor) return [];
     if (shared)
       return teamMembers.flatMap((seat) =>
-        seat.plan?.items.length && !seat.mine && seat.plan.place !== place
+        seat.plan?.items.length && seat.plan.place !== place
           ? [{ name: seat.nickname, plan: seat.plan }]
           : [],
       );
@@ -400,7 +404,7 @@ function GardenTour({
                 <strong>{z.name}</strong>
                 {members && (
                   <small data-held={!!member && !member.mine}>
-                    {taken === i
+                    {member?.mine || taken === i
                       ? "내 구역"
                       : member
                         ? member.nickname + " 담당"
@@ -439,17 +443,34 @@ function GardenTour({
   );
 }
 
-export default function Florist({
-  project,
-  session,
-  nickname,
-  next,
-}: {
+type FloristProps = {
   project: SchoolProject;
   session: string;
   nickname: string;
   next: () => void;
-}) {
+};
+
+export default function Florist(props: FloristProps) {
+  const { project, session } = props;
+  const shared = !!(project.zones && project.sharedClass);
+  const [editKey] = useState(() =>
+    shared && typeof window !== "undefined" ? getStudentWorkEditKey(session) : undefined,
+  );
+  const room = useRoom(shared ? project.classCode : undefined, editKey);
+  // Resolve all reservations before mounting the editor. Polling later must
+  // never reset the student's active tab, view or unsent changes.
+  if (shared && !room.ready) return (
+    <main className={s.wrap} role="status">
+      {room.error || "내 구역을 찾고 있어요…"}
+      {room.error && <button type="button" onClick={room.reload}>다시 연결</button>}
+    </main>
+  );
+  return <GardenEditor {...props} room={room} editKey={editKey} />;
+}
+
+function GardenEditor({
+  project, session, nickname, next, room, editKey,
+}: FloristProps & { room: ReturnType<typeof useRoom>; editKey?: string }) {
   const layout = project.campusModel?.layout;
   const shared = !!(project.zones && project.sharedClass);
   const tour =
@@ -480,8 +501,31 @@ export default function Florist({
       ? query.get("zone")
       : null;
   const preview = zone && zone.length === 1 ? letters.indexOf(zone) : -1;
+  const owned = room.seats.filter(v => v.mine).sort((a, b) => a.zone - b.zone);
+  const [drafts] = useState(() => new Map<number, Plan>());
+  function bedPlan(seat: Seat, mood = 0): Plan {
+    const place = seat.zone;
+    const memory = drafts.get(place);
+    if (memory) return memory;
+    const local = readDraft(key + ":bed:" + place);
+    const latest = readDraft(key);
+    const saved = (local?.place === place ? local : undefined) ??
+      (latest?.place === place && latest.items.length ? latest : undefined) ??
+      seat.plan;
+    const { x, y, w, h } = tour ? groundFrame : zones[place];
+    if (!saved || saved.place !== place) return { place, mood, x, y, w, h, items: [] };
+    if (tour) return expandPlan(saved);
+    return {
+      ...saved, x, y, w, h,
+      items: saved.items.filter(t => fits(zones[place], t, sceneTour)),
+    };
+  }
   const [d, set] = useState(() => {
     let saved = restore(key);
+    if (owned.length) {
+      const seat = owned.find(v => v.zone === saved.place) ?? owned[0];
+      return bedPlan(seat);
+    }
     if (practiceScenes && preview >= 0 && saved.place !== preview) {
       const prior = restore(key + ":bed:" + preview);
       saved = prior.place === preview ? prior : { ...initial, place: preview };
@@ -498,8 +542,8 @@ export default function Florist({
     };
   });
   // A teacher can link straight to a direction in the public practice tour.
-  // Class sessions always start with their own team and space selection.
-  const [explore, visit] = useState(tour || shared ? preview : d.place);
+  // Students without a reservation start at the team picker.
+  const [explore, visit] = useState(owned.length ? d.place : tour || shared ? preview : d.place);
   const [browsing, browse] = useState<number>();
   const source = zonePhoto(project.campusModel, d.place);
   const scene =
@@ -518,7 +562,7 @@ export default function Florist({
     () => true,
     () => false,
   );
-  const [step, go] = useState(openOrbit ? 1 : 0);
+  const [step, go] = useState(openOrbit || owned.length ? 1 : 0);
   const [view, setView] = useState<"orbit" | "photo">("orbit");
   const [wide, startWide] = useState(openOrbit && (!boseong || preview < 0));
   const [rotateOnly, setRotateOnly] = useState(false);
@@ -653,7 +697,7 @@ export default function Florist({
       </select>
     );
   }
-  function update(p: Partial<Plan>) {
+  function update(p: Partial<Plan>, entering = false) {
     if (busy) return;
     const value = { ...d, ...p };
     if (!value.items.every((t) => allowed(value.place, t))) {
@@ -667,9 +711,11 @@ export default function Florist({
       URL.revokeObjectURL(result);
       show("");
     }
+    if (shared && step === 0 && !entering) return;
+    if (shared) drafts.set(value.place, value);
     try {
       localStorage.setItem(key, JSON.stringify(value));
-      if ((tour || sceneTour) && !shared)
+      if (shared || tour || sceneTour)
         localStorage.setItem(
           key + ":bed:" + value.place,
           JSON.stringify(value),
@@ -697,20 +743,13 @@ export default function Florist({
     };
   }
 
-  const [editKey] = useState(() =>
-    shared && typeof window !== "undefined"
-      ? getStudentWorkEditKey(session)
-      : undefined,
-  );
-  const room = useRoom(shared ? project.classCode : undefined, editKey);
   const [teamChoice, pickTeam] = useState<number>();
+  const [picks, setPicks] = useState<number[]>([]);
+  const [adding, setAdding] = useState(false);
   const [submitted, markSubmitted] = useState(false);
-  const [locked, lock] = useState<{ team: number; zone: number }>();
-  const mine = room.seats.find((v) => v.mine);
-  // A reservation is immediate. Keep it pinned during the next room refresh,
-  // and recover it from the server when the student rejoins the lesson.
-  const team = mine?.seat ?? locked?.team ?? teamChoice;
-  const taken = mine?.zone ?? locked?.zone;
+  const mine = owned.find(v => v.zone === d.place);
+  const team = owned[0]?.seat ?? teamChoice;
+  const taken = mine?.zone ?? owned[0]?.zone;
   const { teamMembers, otherBeds } = useGardenViews(
     room.seats,
     team,
@@ -746,10 +785,11 @@ export default function Florist({
     busy ||
     needsTeam ||
     !zones[i]?.outline ||
-    (taken !== undefined ? taken !== i : !!occupant(i));
+    (!!occupant(i) && !occupant(i)?.mine);
   function choose(i: number) {
     if (unavailable(i)) return;
     if (!tour) visit(i);
+    if (shared) return;
     const { x, y, w, h } = tour ? groundFrame : zones[i];
     const previous =
       (tour || sceneTour) && !shared ? restore(key + ":bed:" + i) : undefined;
@@ -787,6 +827,57 @@ export default function Florist({
     setMissing(false);
     startWide(false);
   }
+  function openBed(seat: Seat) {
+    if (busy || !seat.mine) return;
+    // Save a legacy one-bed draft before replacing the last-opened key.
+    if (mine && d.place !== seat.zone) {
+      drafts.set(d.place, d);
+      try {
+        localStorage.setItem(key + ":bed:" + d.place, JSON.stringify(d));
+      } catch {
+        note("저장 공간이 부족해요. 현재 배치를 먼저 제출해 주세요.");
+        return;
+      }
+    }
+    const plan = bedPlan(seat, d.mood);
+    cameraRef.current = null;
+    drag.current = null;
+    update(plan, true);
+    visit(seat.zone);
+    browse(layout?.assignments[seat.zone]);
+    select(-1);
+    eraser(false);
+    markSubmitted(false);
+    setPicks([]);
+    setAdding(false);
+    changeView("orbit");
+    startWide(false);
+    go(1);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  async function reserve(indices: number[]) {
+    if (busy || !shared || team === undefined || !indices.length) return;
+    const existing = owned.find(v => v.zone === indices[0]);
+    if (existing && indices.length === 1) return openBed(existing);
+    wait(true);
+    note("");
+    try {
+      const data = await requestRoom({
+        code: project.classCode, editKey, nickname, team, zones: indices,
+      });
+      const seats: Seat[] = data.seats;
+      const first = seats?.find(v => v.mine && v.seat === team && v.zone === indices[0]);
+      if (!first) throw Error("구역을 다시 확인해 주세요.");
+      room.setSeats(seats);
+      openBed(first);
+    } catch (e) {
+      note(e instanceof Error && /[가-힣]/.test(e.message)
+        ? e.message : "연결을 확인한 뒤 다시 선택해 주세요.");
+    } finally {
+      wait(false);
+      room.reload();
+    }
+  }
   function startOrbit() {
     if (busy || needsTeam) return;
     if (step === 0) {
@@ -814,25 +905,22 @@ export default function Florist({
       openKit();
       return;
     }
-    if (shared && (step === 0 || step === 1)) {
-      if (team === undefined || unavailable(nextPlace)) return;
-      if (step === 1 && (taken !== d.place || !d.items.length)) return;
+    if (shared && step === 0) {
+      const selection = picks.length ? picks : [nextPlace];
+      if (selection.every(i => i >= 0 && !unavailable(i))) await reserve(selection);
+      return;
+    }
+    if (shared && step === 1) {
+      if (!mine || team === undefined || !d.items.length) return;
       wait(true);
       note("");
       try {
         const response = await requestRoom({
-          code: project.classCode,
-          editKey,
-          nickname,
-          team,
-          zone: nextPlace,
-          plan: step === 1 ? d : undefined,
+          code: project.classCode, editKey, nickname, team, zone: d.place, plan: d,
         });
-        if (step === 1) {
-          if (!response?.saved) throw Error("제출을 확인하지 못했어요. 다시 시도해 주세요.");
-          markSubmitted(true);
-        }
-        lock({ team, zone: nextPlace });
+        if (!response?.saved) throw Error("제출을 확인하지 못했어요. 다시 시도해 주세요.");
+        room.setSeats(rows => rows.map(v => v.mine && v.zone === d.place ? { ...v, plan: d } : v));
+        markSubmitted(true);
       } catch (e) {
         note(e instanceof Error && /[가-힣]/.test(e.message)
           ? e.message
@@ -844,13 +932,7 @@ export default function Florist({
       }
     }
     if (step === 0) {
-      if (
-        mine?.plan &&
-        mine.plan.place === nextPlace &&
-        (nextPlace !== d.place || !d.items.length)
-      ) {
-        update(tour ? expandPlan(mine.plan) : mine.plan);
-      } else if (nextPlace !== d.place) choose(nextPlace);
+      if (nextPlace !== d.place) choose(nextPlace);
       if (layout) browse(layout.assignments[nextPlace]);
       changeView("orbit");
       startWide(overview);
@@ -1070,32 +1152,12 @@ export default function Florist({
       </select>
     </label>
   );
-  const chooseTeam = shared && step === 0 && (
+  const chooseTeam = shared && !owned.length && step === 0 && (
     <section className={s.teamPanel} aria-label="모둠 선택">
-      {taken !== undefined && team !== undefined ? (
-        <>
-          <strong>
-            {team + 1}모둠 · {letters[taken]} {zones[taken].name}
-          </strong>
-          {!tour && !sceneTour && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                visit(taken);
-                void proceed(taken);
-              }}
-            >
-              내 구역 이어서 꾸미기　→
-            </button>
-          )}
-        </>
-      ) : (
-        <>
           <div>
             <strong>내 모둠을 골라요</strong>
             <p>
-              모둠 친구들과 정원의 주제를 정하고, A~F를 한 곳씩 나눠 맡아요.
+              한 모둠에서 여러 구역을 고를 수 있어요.
             </p>
           </div>
           <div className={s.teams} role="group" aria-label="내 모둠">
@@ -1112,20 +1174,19 @@ export default function Florist({
                   disabled={busy || full}
                   onClick={() => {
                     if (!tour && !sceneTour && team !== i) visit(-1);
+                    setPicks([]);
                     pickTeam(i);
                     note("");
                   }}
                 >
                   <b>{i + 1}모둠</b>
                   <small id={"team-size-" + i}>
-                    {full ? "마감" : members + " / " + zones.length + "명"}
+                    {full ? "마감" : members + " / " + zones.length + "구역"}
                   </small>
                 </button>
               );
             })}
           </div>
-        </>
-      )}
     </section>
   );
   const enter = needsTeam ? (
@@ -1299,6 +1360,30 @@ export default function Florist({
           )}
       </div>
       {chooseTeam}
+      {shared && team !== undefined && (
+        <StudentZones
+          zones={zones}
+          members={teamMembers}
+          owned={owned}
+          current={editing ? d.place : undefined}
+          busy={busy}
+          error={error || room.error}
+          adding={adding}
+          onAdd={() => { setAdding(!adding); setPicks([]); note(""); }}
+          picks={picks}
+          onToggle={i => {
+            setPicks(prev => prev.includes(i) ? prev.filter(n => n !== i) : [...prev, i]);
+            note("");
+            if (step === 0) {
+              visit(i);
+              browse(layout?.assignments[i]);
+              cameraRef.current = null;
+            }
+          }}
+          onEnter={openBed}
+          onReserve={() => void reserve(picks)}
+        />
+      )}
       {shared && submitted && step >= 2 && team !== undefined && (
         <div className="garden-submission">
           <div role="status">
@@ -1366,7 +1451,7 @@ export default function Florist({
               </button>
               <p className={s.micro}>
                 {shared
-                  ? "꾸미기를 시작하면 모둠과 구역이 정해져요."
+                  ? "여러 곳을 맡으려면 위에서 구역을 함께 골라 주세요."
                   : "개인 연습에서는 여섯 곳을 모두 꾸밀 수 있어요."}
               </p>
             </>
@@ -1465,7 +1550,7 @@ export default function Florist({
                   {busy ? "입장 중…" : "이 구역 꾸미기"}
                 </button>
                 <p className={s.micro}>
-                  꾸미기를 시작하면 모둠과 구역이 정해져요.
+                  여러 곳을 맡으려면 위에서 구역을 함께 골라 주세요.
                 </p>
               </>
             )}
@@ -1495,7 +1580,7 @@ export default function Florist({
               aim
             ) : (
               <p className={s.guide}>
-                A~F 중 한 곳을 고르세요. 학교를 돌려 가며 꾸미면 AI가 정원의
+                A~F에서 꾸밀 곳을 골라요. 학교를 돌려 가며 꾸미면 AI가 정원의
                 색을 분석해 줘요.
               </p>
             )}
@@ -1505,7 +1590,7 @@ export default function Florist({
             {taken === undefined && (
               <p className={s.micro}>
                 {shared
-                  ? "꾸미기를 시작하면 모둠과 담당 구역이 정해져요."
+                  ? "위에서 여러 구역을 함께 고를 수 있어요."
                   : "개인 연습에서는 여섯 곳을 자유롭게 둘러볼 수 있어요."}
               </p>
             )}
@@ -1529,6 +1614,7 @@ export default function Florist({
               />
             ) : inOrbit && survey && !boseong ? (
               <SurveyOrbit
+                key={shared ? d.place : undefined}
                 ref={orbit}
                 {...edit}
                 campus={survey}
@@ -1540,6 +1626,7 @@ export default function Florist({
               />
             ) : inOrbit ? (
               <OrbitEditor
+                key={shared ? d.place : undefined}
                 fieldStart={
                   (practiceScenes || (tour && !shared)) &&
                   openOrbit &&
@@ -1851,7 +1938,7 @@ export default function Florist({
                 {!zones.some((z) => z.outline)
                   ? "구역이 지정되지 않은 이전 수업이에요. 선생님께 새 수업 코드를 요청하세요."
                   : shared
-                    ? "꾸미기를 시작하면 모둠과 담당 구역이 정해져요."
+                    ? "위에서 여러 구역을 함께 고를 수 있어요."
                     : "연습 모드 · A~F 중 한 곳을 골라요. AI 생성은 학교 사진을 등록한 공유 수업에서만 가능해요."}
               </p>
             )}
@@ -2019,7 +2106,7 @@ export default function Florist({
                   <strong>{shared ? "배치를 제출하면 AI 색 분석으로 넘어가요." : "다음 단계 · AI 색 분석"}</strong>
                   <p>
                     {shared
-                      ? "선생님이 우리 모둠의 배치를 모아 영상을 만들어요. 수정했다면 다시 제출해 주세요."
+                      ? "구역마다 배치를 제출해 주세요. 수정한 구역은 다시 제출해야 해요."
                       : "내가 놓은 재료에서 대표 색을 찾아요. 수업 코드로 AI 시안도 만들 수 있어요."}
                   </p>
                 </div>
@@ -2158,7 +2245,7 @@ export default function Florist({
                 disabled={
                   busy ||
                   (missing && !tourEditor) ||
-                  (editing && (!d.items.length || (shared && taken !== d.place))) ||
+                  (editing && (!d.items.length || (shared && !mine))) ||
                   (step === 0 && unavailable(selection))
                 }
                 onClick={() => void proceed()}
