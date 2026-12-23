@@ -285,7 +285,9 @@ export function boseongOrbit(zones: Zone[], sites: number[]) {
     if (!constrain && (x < -1e-6 || x > 1.000001 || y < -1e-6 || y > 1.000001))
       return null;
     const clamp = (n: number) => Math.max(0, Math.min(1, n));
-    return transforms[place]({ x: clamp(x), y: clamp(y) }, true);
+    const local = transforms[place]({ x: clamp(x), y: clamp(y) }, true);
+    // Keep floating-point roundoff at an exact edge within the save schema.
+    return { x: clamp(local.x), y: clamp(local.y) };
   };
   const outline = (view: OrbitCamera, place: number) =>
     plots[sites[place]].map(([x, z]) => projectOrbit(view, x, 1.1, z));

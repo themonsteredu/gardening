@@ -100,7 +100,7 @@ it("reserves 5 unique seats per garden under contention and keeps all 30 individ
   }
 });
 
-it("keeps whole plants inside slanted beds in either drawing direction", async () => {
+it("keeps anchors inside slanted beds in either drawing direction", async () => {
   const { outlineZone, fits } = await import("./florist");
   const points = [
     { x: 0, y: 0 },
@@ -110,7 +110,8 @@ it("keeps whole plants inside slanted beds in either drawing direction", async (
   for (const ps of [points, [...points].reverse()]) {
     const bed = outlineZone("화단", ps)!;
     expect(fits(bed, { x: 0.4, y: 0.4, size: 0.1 })).toBe(true);
-    expect(fits(bed, { x: 0.4, y: 0.4, size: 0.3 })).toBe(false);
+    expect(fits(bed, { x: 0.4, y: 0.6, size: 0.6 })).toBe(true);
+    expect(fits(bed, { x: 0.4, y: 0.601, size: 0.1 })).toBe(false);
   }
   expect(
     outlineZone("교차", [points[0], { x: 1, y: 1 }, points[1], points[2]]),

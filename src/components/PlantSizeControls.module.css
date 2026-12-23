@@ -1,6 +1,8 @@
 .controls {
   position: absolute;
-  z-index: 4;
+  z-index: 6;
+  pointer-events: auto;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   padding: 3px;
@@ -26,8 +28,8 @@
 .controls[data-size-controls] button {
   display: grid;
   place-items: center;
-  width: 40px;
-  min-height: 40px;
+  width: 44px;
+  min-height: 44px;
   padding: 0;
   margin: 0;
   color: #104c3e;
@@ -39,6 +41,14 @@
     sans-serif;
   cursor: pointer;
   touch-action: manipulation;
+}
+.controls[data-size-controls] button.deleteItem {
+  width: 52px;
+  margin-left: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #962b21;
+  background: #ffebe5;
 }
 .controls[data-size-controls] button:enabled:hover {
   background: #cdf4dc;

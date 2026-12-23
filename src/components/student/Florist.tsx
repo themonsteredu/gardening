@@ -5,6 +5,7 @@ import { boseongOrbit } from "@/lib/boseong-orbit";
 import { gardenSceneIndex, isGardenScene } from "@/lib/scene-packs";
 import { GardenFilm } from "./GardenFilm";
 import { ClassCodeInput } from "./ClassCodeInput";
+import { surveyMove } from "@/lib/survey-orbit";
 import { SurveyOrbit } from "./SurveyOrbit";
 import { SchoolMap } from "@/components/SchoolMap";
 import { zonePhoto, type SchoolLayout } from "@/lib/school-layout";
@@ -656,7 +657,7 @@ export default function Florist({
     if (busy) return;
     const value = { ...d, ...p };
     if (!value.items.every((t) => allowed(value.place, t))) {
-      note("재료가 경계를 벗어나요. 안쪽으로 옮기거나 크기를 줄여 주세요.");
+      note("재료의 중심을 화단 안에 놓아 주세요.");
       return;
     }
     set(value);
@@ -676,6 +677,11 @@ export default function Florist({
     } catch {
       note("기기 저장 공간이 부족해요. 화면을 닫기 전에 설계도를 인쇄하세요.");
     }
+  }
+  function deleteChosen() {
+    if (busy || !chosen) return;
+    update({ items: removeItem(d.items, active) });
+    select(-1);
   }
   function adjust(patch: Partial<GardenItem>) {
     if (!chosen) return;
@@ -895,9 +901,6 @@ export default function Florist({
         kind,
         size: painting ? width : defaultSize(kind, sceneTour),
       };
-      if (!painting)
-        while (!fits(zones[d.place], item, sceneTour) && item.size > 0.1)
-          item.size = Math.max(0.1, item.size - 0.03);
       if (!allowed(d.place, item)) {
         note("화단 안쪽을 눌러 주세요.");
         return;
@@ -951,7 +954,7 @@ export default function Florist({
     const pos = { x: p.x - gesture.offset.x, y: p.y - gesture.offset.y };
     update({
       items: d.items.map((v, i) =>
-        i === gesture.index ? { ...v, ...pos } : v,
+        i === gesture.index ? surveyMove(zones[d.place], v, pos, sceneTour) : v,
       ),
     });
   }
@@ -1183,6 +1186,7 @@ export default function Florist({
       select(index);
     },
     onSize: (size: number) => adjust({ size }),
+    onDelete: deleteChosen,
     onSelect: select,
     onError: note,
     onErased: () => eraser(false),
@@ -1713,6 +1717,7 @@ export default function Florist({
                     }
                     item={chosen}
                     onSize={edit.onSize}
+                    onDelete={deleteChosen}
                   />
                 )}
                 {step === 0 &&
@@ -1990,13 +1995,9 @@ export default function Florist({
                 <div className={s.editActions}>
                   {!painting && (
                     <button
-                      disabled={!chosen}
-                      onClick={() => {
-                        update({
-                          items: d.items.filter((_, i) => i !== active),
-                        });
-                        select(-1);
-                      }}
+                      type="button"
+                      disabled={!chosen || busy}
+                      onClick={deleteChosen}
                     >
                       선택 삭제
                     </button>
