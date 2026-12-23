@@ -25,20 +25,21 @@ export function PlantSizeControls({
   const ref = useRef<HTMLDivElement>(null);
   // Some touch browsers omit the first click after dragging a plant.
   // Handle the release directly and ignore its optional compatibility click.
-  const touch = useRef<number | null>(null);
   function button(action: () => void) {
     return {
       onPointerDown(e: PointerEvent<HTMLButtonElement>) {
-        if (e.isPrimary) touch.current = e.pointerType === "touch" ? e.pointerId : null;
+        if (!e.isPrimary) return;
+        if (e.pointerType === "touch") e.currentTarget.dataset.touch = String(e.pointerId);
+        else delete e.currentTarget.dataset.touch;
       },
       onPointerUp(e: PointerEvent<HTMLButtonElement>) {
-        if (e.pointerType !== "touch" || touch.current !== e.pointerId) return;
+        if (e.pointerType !== "touch" || e.currentTarget.dataset.touch !== String(e.pointerId)) return;
         const r = e.currentTarget.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right &&
             e.clientY >= r.top && e.clientY <= r.bottom) action();
       },
       onClick(e: MouseEvent<HTMLButtonElement>) {
-        if (e.detail === 0 || touch.current === null) action();
+        if (e.detail === 0 || !e.currentTarget.dataset.touch) action();
       },
     };
   }
